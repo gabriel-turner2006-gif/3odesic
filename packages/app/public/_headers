@@ -1,4 +1,4 @@
-# Static hosts that read _headers (Netlify, Cloudflare Pages): cross-origin isolation lets
+# Static hosts that read _headers (Cloudflare Workers and Pages, Netlify): cross-origin isolation lets
 # 3odesic interrupt runaway Python. Elsewhere the service worker adds these headers itself.
 /*
   Cross-Origin-Opener-Policy: same-origin

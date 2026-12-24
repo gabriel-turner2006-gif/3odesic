@@ -5,3 +5,9 @@ packages:
 # Vite 8 / rolldown declare node >=22.12; this machine has 22.8, which runs them fine.
 # Without this, pnpm silently skips rolldown's native binary.
 nodeVersion: 22.12.0
+
+# Wrangler's esbuild and workerd ship their binaries as platform packages; their install
+# scripts only double-check them, so they don't need to run.
+allowBuilds:
+  esbuild: false
+  workerd: false

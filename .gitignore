@@ -10,3 +10,4 @@ packages/app/test-results/
 packages/app/playwright-report/
 .DS_Store
 *.tsbuildinfo
+.wrangler/
