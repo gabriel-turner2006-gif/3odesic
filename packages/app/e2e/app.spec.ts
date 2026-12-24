@@ -1,0 +1,350 @@
+import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const VENV_PY = resolve(import.meta.dirname, '../../threo-py/.venv/bin/python');
+
+interface SceneInfo {
+  objects: { id: string; kind: string; owner: string | null; n: number; color: string }[];
+}
+interface ResultInfo {
+  status: string;
+  runCount: number;
+  display: { text?: string; items?: string[]; length?: number } | null;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+async function ready(page: Page) {
+  await page.waitForFunction(() => (window as any).__3o?.store.getState().kernel.status === 'ready', null, { timeout: 90_000 });
+}
+
+async function scene(page: Page): Promise<SceneInfo> {
+  return page.evaluate(() => (window as any).__3o.scene());
+}
+
+async function cellIds(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as any).__3o.store.getState().doc.cells.map((c: { id: string }) => c.id));
+}
+
+async function result(page: Page, id: string): Promise<ResultInfo | undefined> {
+  return page.evaluate((cid) => (window as any).__3o.results()[cid], id);
+}
+
+async function idle(page: Page) {
+  await page.waitForFunction(() => {
+    const s = (window as any).__3o.store.getState();
+    return !s.kernel.busy;
+  });
+}
+
+/** Type into the focused editor, then wait until the kernel has caught up. */
+async function typeLine(page: Page, text: string, enter = true) {
+  await page.keyboard.type(text, { delay: 15 });
+  if (enter) {
+    const n = (await cellIds(page)).length;
+    await page.keyboard.press('Enter');
+    await page.waitForFunction((k) => (window as any).__3o.store.getState().doc.cells.length > k, n);
+    await page.waitForFunction(() => document.activeElement?.closest('.cm-editor') != null);
+  }
+}
+
+function pointsOf(s: SceneInfo, n: number) {
+  return s.objects.find((o) => o.kind === 'points' && o.n === n);
+}
+
+test('typing the four-line example draws 100 points as you type', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./?new');
+  await ready(page);
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, 'X = threo.unirandom(100, 0, 1)');
+  await typeLine(page, 'Y = threo.unirandom(100, 0, 1)');
+  await typeLine(page, 'P = threo.pointarray(X, Y)');
+  await typeLine(page, 'threo.plot(P)', false);
+
+  await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
+  await expect(page.getByTestId('list-toggle').first()).toHaveText('100 element list');
+  await expect(page.getByTestId('list-toggle').nth(2)).toHaveText('100 points');
+  const code = await page.evaluate(() => (window as any).__3o.store.getState().doc.cells.map((c: { code: string }) => c.code));
+  expect(code).toEqual(['X = threo.unirandom(100, 0, 1)', 'Y = threo.unirandom(100, 0, 1)', 'P = threo.pointarray(X, Y)', 'threo.plot(P)']);
+  expect(errors).toEqual([]);
+});
+
+test('dragging a point re-runs only the cells that depend on it', async ({ page }) => {
+  await page.goto('./?fresh');
+  await ready(page);
+  await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
+  const [, xId, yId, pId, dId] = await cellIds(page);
+  await expect.poll(async () => (await result(page, dId))?.status).toBe('ok');
+  await idle(page);
+  const before = { x: (await result(page, xId))!.runCount, y: (await result(page, yId))!.runCount, p: (await result(page, pId))!.runCount, d: await result(page, dId) };
+
+  const pts = pointsOf(await scene(page), 100)!;
+  const at = await page.evaluate((id) => (window as any).__3o.graph().screenOf(id, 0), pts.id);
+  const box = (await page.getByTestId('graph').boundingBox())!;
+  await page.mouse.move(box.x + at.x, box.y + at.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + at.x + i * 12, box.y + at.y + i * 8);
+  await page.mouse.up();
+
+  await expect.poll(async () => (await result(page, dId))?.display?.text).not.toBe(before.d!.display!.text);
+  await idle(page);
+  const after = { x: (await result(page, xId))!.runCount, y: (await result(page, yId))!.runCount, p: (await result(page, pId))!.runCount, d: (await result(page, dId))!.runCount };
+  expect(after.x).toBe(before.x);
+  expect(after.y).toBe(before.y);
+  expect(after.p).toBe(before.p);
+  expect(after.d).toBeGreaterThan(before.d!.runCount);
+});
+
+test('a number cell gets a slider that rewrites the code and moves the curve', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, 'a = 3');
+  await typeLine(page, 'threo.plot(lambda x: a * x**2)', false);
+  const fn = async () =>
+    page.evaluate(() => {
+      const g = (window as any).__3o.graph();
+      const o = [...g.scene.objects.values()].find((v: any) => v.kind === 'fn');
+      if (!o) return null;
+      const xs = o.data.xs as Float64Array;
+      const ys = o.data.ys as Float64Array;
+      let i = 0;
+      while (i < xs.length && xs[i] < 1) i++;
+      return ys[i] / (xs[i] * xs[i]);
+    });
+  await expect.poll(fn).toBeCloseTo(3, 1);
+  const slider = page.getByTestId('number-slider').locator('input[type=range]');
+  await expect(slider).toBeVisible();
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect.poll(() => page.evaluate(() => (window as any).__3o.store.getState().doc.cells[0].code)).toBe('a = 10');
+  await expect.poll(fn).toBeCloseTo(10, 1);
+});
+
+test('runaway code is stopped and the page stays responsive', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, 'z = 5');
+  const [, loopId] = await cellIds(page);
+  const t0 = Date.now();
+  await typeLine(page, 'while True: pass', false);
+  await expect.poll(async () => (await result(page, loopId))?.status, { timeout: 10_000 }).toBe('timeout');
+  expect(Date.now() - t0).toBeLessThan(6000);
+  await idle(page);
+  await expect(page.getByTestId('timeout')).toContainText('took too long');
+  // still responsive: a new cell runs
+  await page.locator('.cm-content').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('0');
+  await expect.poll(async () => (await result(page, (await cellIds(page))[0]))?.display?.text).toBe('50');
+});
+
+test('random numbers stay put until you reroll', async ({ page }) => {
+  await page.goto('./?fresh');
+  await ready(page);
+  const [, xId] = await cellIds(page);
+  await expect.poll(async () => (await result(page, xId))?.status).toBe('ok');
+  const first = (await result(page, xId))!.display!.items!.slice(0, 3);
+  // editing an unrelated cell doesn't change X
+  await page.locator('.cell').last().locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await typeLine(page, '');
+  await page.keyboard.type('q = 1', { delay: 15 });
+  await expect.poll(async () => (await page.evaluate(() => Object.values((window as any).__3o.results()).some((r: any) => r.display?.text === '1')))).toBe(true);
+  expect((await result(page, xId))!.display!.items!.slice(0, 3)).toEqual(first);
+  // reroll does
+  await page.getByTestId('reroll').click();
+  await expect.poll(async () => (await result(page, xId))!.display!.items!.slice(0, 3)).not.toEqual(first);
+});
+
+test('the graph is saved in the browser and reopened', async ({ page }) => {
+  await page.goto('./?fresh');
+  await ready(page);
+  await page.getByLabel('Graph title').fill('My saved graph');
+  await page.waitForTimeout(900);
+  await page.goto('./');
+  await ready(page);
+  await expect(page.getByLabel('Graph title')).toHaveValue('My saved graph');
+  await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
+});
+
+test('works offline after the first visit', async ({ page, context }) => {
+  await page.goto('./?fresh');
+  await ready(page);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await page.waitForFunction(async () => {
+    const keys = await caches.keys();
+    for (const k of keys) {
+      const c = await caches.open(k);
+      if (await c.match('./pyodide/pyodide.asm.wasm')) return true;
+    }
+    return false;
+  }, null, { timeout: 60_000 });
+  await page.waitForFunction(() => navigator.serviceWorker.controller != null, null, { timeout: 10_000 }).catch(async () => {
+    await page.reload();
+  });
+  await context.setOffline(true);
+  await page.reload();
+  await ready(page);
+  await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
+  await context.setOffline(false);
+});
+
+test('export to .py runs with the local threo package', async ({ page }) => {
+  test.skip(!existsSync(VENV_PY), 'threo-py virtualenv not set up');
+  await page.goto('./?fresh');
+  await ready(page);
+  await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
+  await page.getByTestId('file-menu').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-py').click()]);
+  const dir = mkdtempSync(join(tmpdir(), '3o-export-'));
+  const file = join(dir, download.suggestedFilename());
+  await download.saveAs(file);
+  const out = execFileSync(VENV_PY, ['-c', `import runpy, threo; g = runpy.run_path(${JSON.stringify(file)}); print(len(g["P"]), round(float(g["D"]), 6) > 0, len(threo.scene()["objects"]))`], {
+    env: { ...process.env, THREO_AUTOSHOW: '0' },
+    encoding: 'utf8',
+  });
+  expect(out.trim()).toBe('100 True 1');
+});
+
+test('a loop is run with play, step and reset, and can stop itself', async ({ page }) => {
+  await page.goto('./?fresh');
+  await ready(page);
+  await page.getByTestId('file-menu').click();
+  await page.getByRole('button', { name: 'k-means', exact: true }).click();
+  const loop = async () =>
+    page.evaluate(() => Object.values((window as any).__3o.results()).flatMap((r: any) => r.loops)[0] as { running: boolean; frame: number; finished: boolean } | undefined);
+  const energy = async () =>
+    page.evaluate(() => (Object.values((window as any).__3o.results()) as any[]).find((r) => r.defs.includes('energy'))?.display?.text as string | undefined);
+  await expect.poll(async () => (await loop())?.frame).toBe(0);
+  expect((await loop())!.running).toBe(false); // autoplay=False: waits for play
+  await expect.poll(energy).toBeTruthy();
+  const e0 = await energy();
+  await page.getByTestId('loop-step').click();
+  await expect.poll(async () => (await loop())?.frame).toBe(1);
+  await expect.poll(energy).not.toBe(e0);
+  await page.getByTestId('loop-play').click();
+  await expect.poll(async () => (await loop())?.finished, { timeout: 20_000 }).toBe(true); // returned False: converged
+  await expect(page.getByTestId('loop')).toContainText('done');
+  await page.getByTestId('loop-reset').click();
+  await expect.poll(async () => (await loop())?.frame).toBe(0);
+  await expect.poll(energy).toBe(e0);
+});
+
+/** Replace the graph with these cells ([id, code, type?, parent?]) and wait for them to run. */
+async function load(page: Page, cells: [string, string, string?, string?][]) {
+  await page.evaluate((cs) => {
+    const { store } = (window as any).__3o;
+    const doc = store.getState().doc;
+    store.getState().setDoc({ ...doc, cells: cs.map(([id, code, type, parent]) => ({ id, code, type: type ?? 'code', parent: parent ?? null, meta: {} })) });
+  }, cells);
+  await expect.poll(async () => (await Promise.all(cells.map(([id, , t]) => (t === 'folder' ? 'ok' : result(page, id).then((r) => r?.status))))).every((s) => s === 'ok')).toBe(true);
+}
+
+test('big numbers show in scientific notation, and every digit on click', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, '10**1000', false);
+  const value = page.getByTestId('value').first();
+  await expect(value).toHaveText('=1×101000');
+  await expect(value.locator('sup')).toHaveText('1000');
+  await value.click();
+  await expect.poll(async () => (await value.textContent())!.length).toBe(1 + 1001);
+});
+
+test('math on a function plots new curves and leaves the function alone', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await load(page, [
+    ['f', 'def f(x):\n    return np.arctan(1/x)'],
+    ['p1', 'threo.plot(f)'],
+    ['p2', 'threo.plot(f**2, color="red", line="dotted")'],
+    ['a', 'a = 2'],
+    ['p3', 'threo.plot(a*f + threo.sin(f))'],
+  ]);
+  const curves = async () => (await scene(page)).objects.filter((o) => o.kind === 'fn').map((o) => o.owner);
+  await expect.poll(curves).toEqual(['p1', 'p2', 'p3']);
+  const fRuns = (await result(page, 'f'))!.runCount;
+  await page.evaluate(() => (window as any).__3o.store.getState().setCode('a', 'a = 5'));
+  await expect.poll(async () => (await result(page, 'p3'))!.runCount).toBe(2);
+  expect((await result(page, 'f'))!.runCount).toBe(fRuns);
+
+  if (!existsSync(VENV_PY)) return;
+  // the exported script wraps f in threo.fn, so the same math works locally
+  await page.getByTestId('file-menu').click();
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-py').click()]);
+  const file = join(mkdtempSync(join(tmpdir(), '3o-export-')), download.suggestedFilename());
+  await download.saveAs(file);
+  const out = execFileSync(VENV_PY, ['-c', `import runpy, threo; g = runpy.run_path(${JSON.stringify(file)}); print(len(threo.scene()["objects"]), round(float((g["f"]**2)(1)), 4))`], {
+    env: { ...process.env, THREO_AUTOSHOW: '0' },
+    encoding: 'utf8',
+  });
+  expect(out.trim()).toBe('3 0.6169');
+});
+
+test('cells are dragged by their tab, into and out of folders', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await load(page, [
+    ['a', 'a = 1'],
+    ['b', 'b = a + 1'],
+    ['F', 'Folder', 'folder'],
+    ['c', 'c = 3', 'code', 'F'],
+    ['d', 'd = 4', 'code', 'F'],
+    ['e', 'e = b + c'],
+  ]);
+  const order = () => page.evaluate(() => (window as any).__3o.store.getState().doc.cells.map((c: any) => c.id + (c.parent ? '^' : '')).join(' '));
+  const box = async (id: string) => (await page.locator(`[data-cell-id="${id}"]`).boundingBox())!;
+  const drag = async (id: string, x: number, y: number) => {
+    const t = (await page.locator(`[data-cell-id="${id}"] .tab`).boundingBox())!;
+    await page.mouse.move(t.x + t.width / 2, t.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(x, y, { steps: 10 });
+    await expect(page.getByTestId('drop-line')).toBeVisible();
+    await page.mouse.up();
+  };
+  // into the folder, between c and d
+  let d = await box('d');
+  await drag('e', d.x + 200, d.y + 2);
+  await expect.poll(order).toBe('a b F c^ e^ d^');
+  // out of the folder: its end, with the pointer left of the indent
+  d = await box('d');
+  await drag('c', d.x + 20, d.y + d.height - 1);
+  await expect.poll(order).toBe('a b F e^ d^ c');
+  // a folder moves with everything in it
+  const a = await box('a');
+  await drag('F', a.x + 200, a.y + 2);
+  await expect.poll(order).toBe('F e^ d^ a b c');
+  // the moved cells still run in dependency order
+  await expect.poll(async () => (await result(page, 'e'))?.display?.text).toBe('5');
+  // a click on the tab, without dragging, puts the cursor in the cell
+  const t = (await page.locator('[data-cell-id="b"] .tab').boundingBox())!;
+  await page.mouse.click(t.x + t.width / 2, t.y + 10);
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-cell-id="b"]'))).toBe(true);
+  await expect.poll(order).toBe('F e^ d^ a b c');
+});
+
+test('equations and inequalities in x and y draw curves and regions', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await load(page, [
+    ['q', 'threo.plot(lambda x, y: x**2 + 3*y**4 == 2)'],
+    ['b', 'b = 1'],
+    ['E', 'def E(x, y):\n    return y**2 - (x**3 - x + b)'],
+    ['e', 'threo.plot(E)'],
+    ['r', 'threo.plot(lambda x, y: y < x**2)'],
+  ]);
+  const kinds = async () => (await scene(page)).objects.map((o) => `${o.owner}:${o.kind}`);
+  await expect.poll(kinds).toEqual(['q:implicit', 'e:implicit', 'r:region']);
+  await page.evaluate(() => (window as any).__3o.store.getState().setCode('b', 'b = 2'));
+  await expect.poll(async () => (await result(page, 'e'))!.runCount).toBe(2);
+});

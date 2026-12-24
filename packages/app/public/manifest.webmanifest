@@ -1,0 +1,11 @@
+{
+  "name": "3odesic",
+  "short_name": "3odesic",
+  "description": "Live Python graphing: every cell runs as you type.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#1f2a44",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

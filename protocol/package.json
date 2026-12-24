@@ -1,0 +1,10 @@
+{
+  "name": "@3odesic/protocol",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The 3odesic scene protocol: what any language binding sends to the renderer.",
+  "type": "module",
+  "main": "./scene.ts",
+  "types": "./scene.ts",
+  "exports": { ".": "./scene.ts" }
+}

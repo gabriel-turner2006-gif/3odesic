@@ -1,0 +1,16 @@
+{
+  "name": "3odesic",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Desmos for code: a live, offline-capable graphing workspace powered by real Python.",
+  "scripts": {
+    "dev": "pnpm --filter @3odesic/app dev",
+    "build": "pnpm --filter @3odesic/renderer build && pnpm --filter @3odesic/app build",
+    "preview": "pnpm --filter @3odesic/app preview",
+    "test": "pnpm -r test",
+    "test:py": "cd packages/threo-py && uv run --no-sync pytest -q",
+    "test:e2e": "pnpm --filter @3odesic/app test:e2e",
+    "setup:pyodide": "pnpm --filter @3odesic/app fetch-pyodide"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

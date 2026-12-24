@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3odesic.dev/protocol/scene-v1.json",
+  "title": "3odesic scene snapshot (v1)",
+  "type": "object",
+  "required": ["version", "objects"],
+  "properties": {
+    "version": { "const": 1 },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "viewport": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4 },
+        "grid": { "type": "boolean" },
+        "axes": { "type": "boolean" }
+      }
+    },
+    "objects": { "type": "array", "items": { "$ref": "#/$defs/object" } }
+  },
+  "$defs": {
+    "nums": { "type": "array", "items": { "type": ["number", "null"] } },
+    "style": {
+      "type": "object",
+      "required": ["color"],
+      "properties": {
+        "color": { "type": "string" },
+        "opacity": { "type": "number" },
+        "size": { "type": "number" },
+        "width": { "type": "number" },
+        "line": { "enum": ["solid", "dashed", "dotted"] },
+        "fill": { "type": "number" },
+        "label": { "type": ["string", "null"] },
+        "hidden": { "type": "boolean" },
+        "drag": { "enum": ["xy", "x", "y", null] }
+      }
+    },
+    "object": {
+      "type": "object",
+      "required": ["id", "kind", "style", "data"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["points", "fn", "polyline", "line", "vector", "polygon", "circle", "label", "implicit", "region", "bars"] },
+        "owner": { "type": ["string", "null"] },
+        "z": { "type": "number" },
+        "style": { "$ref": "#/$defs/style" },
+        "data": { "type": "object" }
+      }
+    }
+  }
+}

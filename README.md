@@ -1,0 +1,89 @@
+# 3odesic
+
+Desmos, but for code. Every cell is ordinary Python and draws as you type. It runs in the browser, works offline, and comes with `threo`, a library modelled on Desmos's functions.
+
+```python
+X = threo.unirandom(100, 0, 1)
+Y = threo.unirandom(100, 0, 1)
+P = threo.pointarray(X, Y)
+threo.plot(P)
+```
+
+Type those four cells and 100 points appear. Drag any point and every cell that uses `P` re-runs. The cells that made `X` and `Y` don't. The same code also runs outside the browser: `pip install` the package and run it as a script, and the graph opens in a browser tab.
+
+## Quick start
+
+Requirements: Node ≥ 22.12 (22.8 works, see below), pnpm, and [uv](https://docs.astral.sh/uv/) for the Python package.
+
+```sh
+pnpm install
+pnpm dev            # http://localhost:5173. Downloads Python (Pyodide) into packages/app/public/pyodide the first time
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Dev server. Editing a `.py` file in `packages/threo-py` reloads the page with the new code. |
+| `pnpm build` | Renderer bundle, then the app in `packages/app/dist` (static files, deploy anywhere) |
+| `pnpm preview` | Serve the production build on :4173 |
+| `pnpm test` | Renderer and app unit tests (vitest) |
+| `pnpm test:py` | `threo` and kernel tests (pytest) |
+| `pnpm test:e2e` | Browser tests against the production build (`pnpm build` first) |
+
+The Python package lives in `packages/threo-py`:
+
+```sh
+cd packages/threo-py
+uv venv && uv pip install -e . pytest ruff
+.venv/bin/python -m pytest
+```
+
+## Using the app
+
+- **Enter** after a complete statement makes a new cell. Enter after `:` or inside brackets continues the cell, and an empty line ends an indented block, as in the Python REPL. **Shift+Enter** always inserts a newline, **⌘/Ctrl+Enter** runs the cell with no time limit, and **Backspace** in an empty cell deletes it.
+- **Moving cells.** Drag a cell by its number tab to move it. Drop it between other cells, or into and out of folders. At the end of an open folder, the pointer's left–right position decides whether the cell goes inside the folder or after it. Dropping onto a collapsed folder adds the cell to it. A folder moves with everything in it. **Alt+↑/↓** moves the current cell from the keyboard.
+- **Reactivity.** Editing a cell re-runs it and the cells that depend on it, in dependency order, so cells can come in any order. A name defined by two cells is an error, as in Desmos. Top-level loop variables (`for j in ...`) are scratch, though, so any number of cells can loop over `j`. Mutating an object (`P[0] = (1, 2)`, `P.append(...)`, dragging a point, a `@threo.loop` tick) re-runs the cells that read it.
+- **Programs.** A `@threo.loop` is how something runs over time, the counterpart of Desmos's ticker. Its cell shows play/pause, step (one frame) and reset controls, plus a frame counter. `autoplay=False` starts it paused, and returning `False` from the function stops it (for example once an algorithm converges). Reset re-runs the cells the loop depends on, and because random numbers are stable that restores the exact starting state. The k-means example shows the pattern.
+- **Functions are values you can do math on.** After `def f(x): ...`, `threo.plot(f**2)`, `threo.plot(a*f)`, `f + g`, `threo.sin(f)` and `f @ g` (meaning f(g(x))) are new functions, and `f` itself doesn't change. `threo.derivative(f)` is a function too. Locally, wrap a function with `@threo.fn` to get the same behaviour. Exported scripts do this for you.
+- **Equations and inequalities** are functions of x and y. `threo.plot(lambda x, y: x**2 + 3*y**4 == 2)` draws the curve, `threo.plot(lambda x, y: y < x**2)` shades the region, and `def E(x, y): return y**2 - (x**3 + a*x + b)` followed by `threo.plot(E)` draws the elliptic curve E = 0, which follows sliders for `a` and `b`.
+- **Big numbers** show in scientific notation (`10**1000` → 1×10¹⁰⁰⁰). Click the value to see every digit.
+- **Sliders.** A cell that is exactly `name = <number>` gets a slider. Moving it rewrites the number in the code. Click the bounds to edit them, and press ▶ to animate. Use `threo.slider(...)` and `threo.button(...)` for controls written in code.
+- **Randomness is stable.** Each cell's random numbers stay the same until you press the shuffle button (reroll), so editing an unrelated cell never reshuffles your data.
+- **Runaway code.** A run started by typing or dragging that takes more than about 1.5 s is paused, and the cell shows "Run anyway". **Stop** (or ⌘/Ctrl+.) interrupts anything.
+- **The colour dot** hides or shows a cell's plots; right-click it to pick a colour. Click a point on the graph to highlight its cell, and double-click a draggable point to type exact coordinates.
+- **Files.** Graphs autosave in the browser. The ☰ menu saves and opens `.3o.json` files and opens `.py` files. **Export Python** writes a script with the cells in dependency order, which runs with the local `threo` package. Opening an exported script splits it back into its code cells (folders and notes are not kept).
+
+## threo at a glance
+
+| Area | Functions |
+|---|---|
+| Random | `unirandom(n, a, b)`, `normrandom(n, mu, sigma)`, `randint`, `choice`, `shuffle` |
+| Lists | `seq(a, b, step)` (inclusive), `length`, `total`, `count`, `sort`, `unique`, `join`, `repeat` |
+| Statistics | `mean`, `median`, `quantile`, `quartile`, `stdev`, `stdevp`, `var`, `varp`, `mad`, `cov`, `corr`, `spearman`, `stats` |
+| Distributions | `normaldist`, `tdist`, `binomialdist`, `poissondist`, `uniformdist`, each with `.pdf` `.cdf` `.quantile` `.random` (and they can be plotted) |
+| Regression | `regress(lambda x, a, b: …, X, Y)` (parameter names come from the function), `linreg`, `polyreg`, `expreg`, `logreg`, `powreg` |
+| Calculus | `derivative(f)`, `integral(f, a, b)`, `summation`, `product` |
+| Function math | `fn(f)` / `@fn`, which makes `f**2`, `a*f`, `f + g`, `sin(f)` and `f @ g` work (automatic for functions defined in the app) |
+| Geometry | `point`, `pointarray`, `segment`, `line`, `ray`, `vector`, `polygon`, `circle`, `distance`, `nearest`, `midpoint`, `angle`, `translate`, `rotate`, `dilate`, `reflect` |
+| Plotting | `plot(...)` takes points, functions, shapes, fits, distributions and lists of them (`connect=True` joins points with a line). A function of x and y is a curve or region: `plot(lambda x, y: x**2 + 3*y**4 == 2)`, `plot(lambda x, y: y < x**2)`, or a `def E(x, y)` (drawn where it is 0). Also `curve`, `polar`, `xfunc`, `implicit`, `inequality`, `label`, `histogram`, `viewport`, `grid`, `clear`, `show` |
+| Live state | `state(v)`, `slider(...)`, `button(...)`, `@loop(fps=60, autoplay=True)`, `await frame()`, `await sleep(s)`, `@on_drag(obj)`, `@on_click` |
+| Numbers | `ln`, `log` (base 10), `sec`/`csc`/`cot` and their inverses, `mod`, `gcd`, `lcm`, `nCr`, `nPr`, `factorial`, `round(x, digits)` |
+
+In the app, hover over `threo.<name>` to see its signature and docs, or type `threo.` to get completions.
+
+## How it fits together
+
+```
+protocol/            Scene protocol v1: the JSON + typed-array format plots are sent in
+packages/threo-py/   The threo package, plus threo/kernel.py (the reactive cell runner)
+packages/renderer/   Canvas 2D graph (no framework). It is bundled into the app and into threo for local use
+packages/app/        React app. Python runs in a Web Worker (Pyodide + numpy) and the UI never blocks on it
+```
+
+The browser and local Python both draw through the same scene protocol and the same renderer. Other languages, and later AI agents, can target the same protocol.
+
+## Notes
+
+- **Node 22.8.** `pnpm-workspace.yaml` sets `nodeVersion: 22.12.0` so pnpm installs Vite's native bindings on this machine's Node 22.8. Once Node is upgraded to ≥ 22.12, that line can go.
+- **Interrupting Python** needs cross-origin isolation (COOP/COEP). The dev and preview servers set these headers, and `public/_headers` covers Netlify and Cloudflare Pages. On any other host the service worker adds them after the first load. Without isolation, runaway code is stopped by restarting Python.
+- **Local graphs are snapshots.** `threo.plot` outside the app writes a standalone HTML file. Curves are pre-sampled over a wide range, so panning far enough reaches their ends. Points can be dragged, but nothing re-runs.
+- Cells that watch state (loops, event handlers, buttons) aren't re-run by the mutations they observe; otherwise a loop would restart itself on every tick.

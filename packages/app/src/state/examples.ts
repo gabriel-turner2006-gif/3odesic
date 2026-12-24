@@ -1,0 +1,77 @@
+import { cell, newSeed, type GraphDoc } from './doc';
+
+function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cells']): GraphDoc {
+  return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true }, cells };
+}
+
+export function starterDoc(): GraphDoc {
+  return doc('Random points', [-0.25, 1.25, -0.2, 1.15], [
+    cell('Welcome to 3odesic: every cell is live Python, and `threo` is pre-imported.\nDrag a point and watch D update. Press the shuffle button to reroll.', 'note'),
+    cell('X = threo.unirandom(100, 0, 1)'),
+    cell('Y = threo.unirandom(100, 0, 1)'),
+    cell('P = threo.pointarray(X, Y)\nthreo.plot(P)'),
+    cell('# mean distance from each point to its nearest neighbour\nD = threo.mean([threo.sort(threo.distance(P[i], P))[1] for i in range(len(P))])'),
+  ]);
+}
+
+function sliders(): GraphDoc {
+  return doc('Sliders & functions', [-7, 7, -4, 4], [
+    cell('Number cells become sliders. Drag one: everything that uses it re-runs.', 'note'),
+    cell('a = 2', 'code', { meta: { slider: { min: -5, max: 5, step: 0.01 } } }),
+    cell('b = 1', 'code', { meta: { slider: { min: 0, max: 5, step: 0.01 } } }),
+    cell('def f(x):\n    return a * threo.sin(b * x)\n\nthreo.plot(f)'),
+    cell('threo.plot(threo.derivative(f), color="red", line="dashed")'),
+    cell('area = threo.integral(f, 0, threo.pi)'),
+    cell('threo.plot(threo.inequality(lambda x, y: (y < f(x)) & (y > 0) & (x > 0) & (x < threo.pi)), color="blue")'),
+  ]);
+}
+
+function regression(): GraphDoc {
+  return doc('Regression', [-1, 11, -2, 24], [
+    cell('Fit any model: the parameter names come from your function.', 'note'),
+    cell('X = threo.seq(0, 10, 0.25)\nY = 0.2 * X**2 + X + 1 + threo.normrandom(len(X), 0, 1.2)\nthreo.plot(X, Y)'),
+    cell('fit = threo.regress(lambda x, a, b, c: a * x**2 + b * x + c, X, Y)\nthreo.plot(fit, color="purple")'),
+    cell('fit.r2'),
+    cell('fit.params'),
+  ]);
+}
+
+function animation(): GraphDoc {
+  return doc('Animation without a ticker', [-6, 6, -1, 7], [
+    cell('A loop moves the ball, and every cell that reads it follows along. Use the controls under the loop to pause, step one frame, or reset (drop it again).', 'note'),
+    cell('ball = threo.point(0, 6)\nthreo.plot(ball, size=18, color="orange")'),
+    cell('v = threo.state(0.0)\n\n@threo.loop(fps=60)\ndef fall(dt):\n    v.value -= 9.8 * dt\n    ball.y += v.value * dt\n    if ball.y < 0:\n        ball.y = 0\n        v.value = -v.value * 0.85'),
+    cell('height = round(ball.y, 2)'),
+  ]);
+}
+
+function kmeans(): GraphDoc {
+  return doc('k-means', [-0.15, 1.15, -0.15, 1.15], [
+    cell('k-means: press play on the kmeans cell to run it. It stops by itself once the centers settle. Step runs one iteration, reset starts over. Drag the gray points or the black centers and run it again.', 'note'),
+    cell('Test clusters', 'folder'),
+    cell('C = [(0.2, 0.8), (0.8, 0.8), (0.5, 0.5), (0.25, 0.2), (0.8, 0.25)]\nP = threo.pointarray([])\nfor cx, cy in C:\n    P.extend(threo.pointarray(threo.normrandom(80, cx, 0.05), threo.normrandom(80, cy, 0.04)))\nthreo.plot(P, color="gray", size=6)'),
+    cell('# k centers, starting on a circle around the data\nk = 5\nangles = 2 * threo.pi * threo.seq(0, k - 1) / k + 0.3\nM = threo.pointarray(0.5 + 0.6 * threo.cos(angles), 0.5 + 0.6 * threo.sin(angles))\nthreo.plot(M, color="black", size=14)'),
+    cell('# each point joins its nearest center\nlabels = threo.nearest(P, M)\nfor j in range(k):\n    threo.plot(P[labels == j], color=threo.COLORS[j], size=7, drag=False)'),
+    cell('# move every center to the middle of its group, drawing where it went\ntrails = [threo.pointarray([c]) for c in M]\nfor j in range(k):\n    threo.plot(trails[j], connect=True, color=threo.COLORS[j])\n\n@threo.loop(fps=2, autoplay=False)\ndef kmeans():\n    moved = 0\n    for j in range(k):\n        group = P[labels == j]\n        if len(group):\n            center = threo.mean(group)\n            moved += threo.distance(center, M[j])\n            M[j] = center\n            trails[j].append(center)\n    return moved > 1e-9  # False stops the loop: converged'),
+    cell('energy = threo.total(threo.distance(P, M[labels]) ** 2)'),
+  ].map((c, i, all) => (i === 2 ? { ...c, parent: all[1].id } : c)));
+}
+
+function geometry(): GraphDoc {
+  return doc('Geometry', [-6, 6, -4, 6], [
+    cell('Drag the vertices.', 'note'),
+    cell('A = threo.point(-3, -2)\nB = threo.point(4, -1)\nC = threo.point(0, 4)\nthreo.plot([A, B, C], label=True)'),
+    cell('tri = threo.polygon(A, B, C)\nthreo.plot(tri, color="blue")'),
+    cell('G = threo.mean([A, B, C])\nthreo.plot(G, color="black", drag=False)\nthreo.plot(threo.circle(G, 1), color="purple")'),
+    cell('tri.area'),
+  ]);
+}
+
+export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
+  { name: 'Random points', make: starterDoc },
+  { name: 'Sliders & functions', make: sliders },
+  { name: 'Regression', make: regression },
+  { name: 'Geometry', make: geometry },
+  { name: 'Animation', make: animation },
+  { name: 'k-means', make: kmeans },
+];

@@ -1,0 +1,7 @@
+packages:
+  - protocol
+  - packages/*
+
+# Vite 8 / rolldown declare node >=22.12; this machine has 22.8, which runs them fine.
+# Without this, pnpm silently skips rolldown's native binary.
+nodeVersion: 22.12.0
