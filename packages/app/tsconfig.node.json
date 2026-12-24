@@ -19,6 +19,7 @@
   "include": [
     "vite.config.ts",
     "playwright.config.ts",
-    "e2e"
+    "e2e",
+    "src/brand.test.ts"
   ]
 }

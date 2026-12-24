@@ -16,6 +16,7 @@ Where 3odesic is going, and the product decisions that shape it.
 - `threo.nn`, live training (layer 1 of the machine-learning plan below), with the "Neural network" example.
 - The Reference page: a searchable dictionary of every `threo` name, with an example for each that can be added to the graph. Editor hovers link to it.
 - Polar coordinates: polar curves, equations and regions in r and θ (over any number of turns), a polar grid, `polarpoint`, and dragging a point around its circle or along its ray.
+- Brand: the logo (a sphere with a geodesic triangle cut out of it), the wordmark, app icons and favicon, in `brand/`.
 
 ## Machine learning
 
