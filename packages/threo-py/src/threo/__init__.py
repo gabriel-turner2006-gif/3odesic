@@ -12,10 +12,11 @@ in Jupyter) with the same renderer.
 
 from __future__ import annotations
 
+from . import nn as nn  # threo.nn: small neural networks
 from ._rng import reroll, seed
 from .calculus import derivative, integral, product, summation
 from .controls import Button, Slider, State, button, slider, state
-from .dist import binomialdist, normaldist, poissondist, tdist, uniformdist
+from .dist import Distribution, binomialdist, normaldist, poissondist, tdist, uniformdist
 from .dynamics import frame, loop, on_click, on_drag, sleep
 from .functions import Fn, fn
 from .geometry import (
@@ -154,7 +155,7 @@ __all__ = [
     "mean", "median", "quantile", "quartile", "stdev", "stdevp", "stddev", "stddevp", "var", "varp",
     "mad", "cov", "covp", "corr", "spearman", "stats",
     # distributions
-    "normaldist", "tdist", "binomialdist", "poissondist", "uniformdist",
+    "normaldist", "tdist", "binomialdist", "poissondist", "uniformdist", "Distribution",
     # regression
     "regress", "linreg", "polyreg", "expreg", "logreg", "powreg", "Fit",
     # calculus

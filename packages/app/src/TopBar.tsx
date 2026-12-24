@@ -171,6 +171,9 @@ export function TopBar() {
       />
       <div className="spacer" />
       <KernelStatus />
+      <button className="ref-open" title="Every threo function, with examples" onClick={() => useStore.getState().openReference()} data-testid="open-reference">
+        <I.Book /> <span>Reference</span>
+      </button>
       <div className="tools">
         <button className="icon-btn" title="Undo (⌘Z)" disabled={!canUndo} onClick={() => useStore.getState().undo()}>
           <I.Undo />

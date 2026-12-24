@@ -45,6 +45,7 @@ uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same pack
 - **Programs.** A `@threo.loop` is how something runs over time, the counterpart of Desmos's ticker. Its cell shows play/pause, step (one frame) and reset controls, plus a frame counter. `autoplay=False` starts it paused, and returning `False` from the function stops it (for example once an algorithm converges). Reset re-runs the cells the loop depends on, and because random numbers are stable that restores the exact starting state. The k-means example shows the pattern.
 - **Functions are values you can do math on.** After `def f(x): ...`, `threo.plot(f**2)`, `threo.plot(a*f)`, `f + g`, `threo.sin(f)` and `f @ g` (meaning f(g(x))) are new functions, and `f` itself doesn't change. `threo.derivative(f)` is a function too. Locally, wrap a function with `@threo.fn` to get the same behaviour. Exported scripts do this for you.
 - **Equations and inequalities** are functions of x and y. `threo.plot(lambda x, y: x**2 + 3*y**4 == 2)` draws the curve, `threo.plot(lambda x, y: y < x**2)` shades the region, and `def E(x, y): return y**2 - (x**3 + a*x + b)` followed by `threo.plot(E)` draws the elliptic curve E = 0, which follows sliders for `a` and `b`.
+- **Neural networks that train live.** `net = threo.nn.MLP([2, 16, 16, 1])`, an optimizer, and a `@threo.loop` that calls `opt.step(threo.nn.bce(net(X), y))`, and `threo.plot(net)` shades the region the network assigns to class 1 as it learns. Drag a data point or move the learning-rate slider and it keeps learning from where it is. See the "Neural network" example.
 - **Big numbers** show in scientific notation (`10**1000` → 1×10¹⁰⁰⁰). Click the value to see every digit.
 - **Sliders.** A cell that is exactly `name = <number>` gets a slider. Moving it rewrites the number in the code. Click the bounds to edit them, and press ▶ to animate. Use `threo.slider(...)` and `threo.button(...)` for controls written in code.
 - **Randomness is stable.** Each cell's random numbers stay the same until you press the shuffle button (reroll), so editing an unrelated cell never reshuffles your data.
@@ -60,7 +61,7 @@ uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same pack
 |---|---|
 | **Bundled** (served by 3odesic; offline once used) | scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely, scikit-learn, xgboost, lightgbm, scikit-image, pillow |
 | **Any other package in the [Pyodide distribution](https://pyodide.org/en/stable/usage/packages-in-pyodide.html)** (from its CDN the first time, so online; cached afterwards) | polars, pyarrow, duckdb, opencv-python, astropy, biopython, sqlalchemy and ~300 more |
-| **Not available in the browser** | PyTorch, TensorFlow and JAX (no WebAssembly builds), and packages with native code Pyodide doesn't build |
+| **Not available in the browser** | PyTorch, TensorFlow and JAX (no WebAssembly builds; use `threo.nn` for small networks), and packages with native code Pyodide doesn't build |
 
 Browser Python is single-threaded (scikit-learn's `n_jobs` has no effect), has no GPU, and can use up to about 4 GB of memory. Locally, `pip install "threo[ml]"` installs the bundled set, and anything else you install works as usual. The bundled list lives in `packages/app/scripts/fetch-pyodide.mjs`; keep it in step with the `science` and `ml` extras in `packages/threo-py/pyproject.toml`.
 
@@ -77,10 +78,11 @@ Browser Python is single-threaded (scikit-learn's `n_jobs` has no effect), has n
 | Function math | `fn(f)` / `@fn`, which makes `f**2`, `a*f`, `f + g`, `sin(f)` and `f @ g` work (automatic for functions defined in the app) |
 | Geometry | `point`, `pointarray`, `segment`, `line`, `ray`, `vector`, `polygon`, `circle`, `distance`, `nearest`, `midpoint`, `angle`, `translate`, `rotate`, `dilate`, `reflect` |
 | Plotting | `plot(...)` takes points, functions, shapes, fits, distributions and lists of them (`connect=True` joins points with a line). A function of x and y is a curve or region: `plot(lambda x, y: x**2 + 3*y**4 == 2)`, `plot(lambda x, y: y < x**2)`, or a `def E(x, y)` (drawn where it is 0). Also `curve`, `polar`, `xfunc`, `implicit`, `inequality`, `label`, `histogram`, `viewport`, `grid`, `clear`, `show` |
+| Neural networks (`threo.nn`) | `MLP([2, 16, 1], activation="tanh")`, `Linear`, `Sequential`, `Adam`, `SGD`, `mse`, `bce`, `cross_entropy`, `accuracy`, `labeled(A, B)` (points → `X, y`), `grad(f)` (exact derivatives), `Tensor` with `.backward()`. `plot(net)` draws a network of x as a curve and a classifier of (x, y) as regions |
 | Live state | `state(v)`, `slider(...)`, `button(...)`, `@loop(fps=60, autoplay=True)`, `await frame()`, `await sleep(s)`, `@on_drag(obj)`, `@on_click` |
 | Numbers | `ln`, `log` (base 10), `sec`/`csc`/`cot` and their inverses, `mod`, `gcd`, `lcm`, `nCr`, `nPr`, `factorial`, `round(x, digits)` |
 
-In the app, hover over `threo.<name>` to see its signature and docs, or type `threo.` to get completions.
+In the app, the **Reference** button in the top bar opens a searchable dictionary of every `threo` name, grouped by topic. Each entry has a runnable example, and **Add to graph** drops it in as a new cell (renaming `X` to `X2` if your graph already uses `X`). Search finds things by what they do as well as by name: "standard deviation" finds `stdev`. Hover over `threo.<name>` in a cell to see its signature and summary, with a link to its entry, or type `threo.` (or `threo.nn.`) to get completions. The reference is built from the package itself (`threo.kernel.api_reference()`), and its examples are run by the test suite.
 
 ## How it fits together
 

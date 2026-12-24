@@ -67,6 +67,23 @@ function geometry(): GraphDoc {
   ]);
 }
 
+function neuralNetwork(): GraphDoc {
+  return doc('Neural network', [-3.2, 3.2, -2.4, 2.4], [
+    cell('A small neural network learns, live, to tell the orange points from the blue ones. The shaded area is where it says "blue". Drag any point and it keeps learning from where it is. Try a different width or learning rate, or reset it.', 'note'),
+    cell('A = threo.pointarray(threo.normrandom(18, 0, 0.5), threo.normrandom(18, 0, 0.5))'),
+    cell('t = threo.unirandom(26, 0, 2 * threo.pi)\nr = 1.8 + threo.normrandom(26, 0, 0.15)\nB = threo.pointarray(r * threo.cos(t), r * threo.sin(t))'),
+    cell('X, y = threo.nn.labeled(A, B)  # A is class 0, B is class 1'),
+    cell('width = 12', 'code', { meta: { slider: { min: 2, max: 32, step: 1 } } }),
+    cell('lr = 0.03', 'code', { meta: { slider: { min: 0.001, max: 0.2, step: 0.001 } } }),
+    cell('net = threo.nn.MLP([2, width, width, 1])\nthreo.button("reset", net.reset)'),
+    cell('opt = threo.nn.Adam(net, lr=lr)'),
+    cell('@threo.loop(fps=30)\ndef train():\n    for _ in range(5):\n        opt.step(threo.nn.bce(net(X), y))'),
+    cell('loss = threo.nn.bce(net(X), y)'),
+    cell('accuracy = threo.nn.accuracy(net, X, y)'),
+    cell('threo.plot(net, color="blue")\nthreo.plot(A, color="orange", size=9)\nthreo.plot(B, color="blue", size=9)'),
+  ]);
+}
+
 export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
   { name: 'Random points', make: starterDoc },
   { name: 'Sliders & functions', make: sliders },
@@ -74,4 +91,5 @@ export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
   { name: 'Geometry', make: geometry },
   { name: 'Animation', make: animation },
   { name: 'k-means', make: kmeans },
+  { name: 'Neural network', make: neuralNetwork },
 ];

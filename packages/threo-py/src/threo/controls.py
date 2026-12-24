@@ -20,6 +20,8 @@ from .observable import Observable
 
 
 class State(Observable):
+    """A reactive value made by :func:`threo.state`; read and set ``.value``."""
+
     def __init__(self, value: Any = None):
         self._value = value
 
@@ -134,6 +136,8 @@ class Widget:
 
 
 class Slider(State, Widget):
+    """A slider made by :func:`threo.slider`. Acts like the number it is set to."""
+
     kind = "slider"
 
     def __init__(self, min: float = 0, max: float = 10, step: float | None = None,
@@ -192,6 +196,8 @@ def slider(min: float = 0, max: float = 10, step: float | None = None, value: fl
 
 
 class Button(Widget):
+    """A button made by :func:`threo.button`."""
+
     kind = "button"
 
     def __init__(self, label: str, fn: Callable[[], Any]):

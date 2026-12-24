@@ -35,6 +35,7 @@ def mean(items: Any):
 
 
 def median(items: Any) -> float:
+    """The middle value (the mean of the two middle values for an even count)."""
     return float(np.median(as_float_array(items)))
 
 

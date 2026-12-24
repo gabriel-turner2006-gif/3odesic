@@ -142,3 +142,27 @@ export const Reset = () => (
     <path d="M3 3v5h5" />
   </Icon>
 );
+export const Book = () => (
+  <Icon>
+    <path d="M4 19.5V5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2Z" />
+    <path d="M4 19.5A2 2 0 0 0 6 21h13" />
+    <path d="M8 7h7M8 11h5" />
+  </Icon>
+);
+export const Search = () => (
+  <Icon>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </Icon>
+);
+export const Copy = () => (
+  <Icon>
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+  </Icon>
+);
+export const Check = () => (
+  <Icon>
+    <path d="m5 12 5 5L20 7" />
+  </Icon>
+);

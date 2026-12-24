@@ -39,6 +39,7 @@ export function CodeEditor({ id, code, errorLine }: Props) {
       undo: () => useStore.getState().undo(),
       redo: () => useStore.getState().redo(),
       manifest: () => useStore.getState().manifest,
+      openReference: (name) => useStore.getState().openReference(name),
       names: () => definedNames(id),
     };
     const onChange = (text: string) => {

@@ -40,6 +40,8 @@ export interface CellHooks {
   undo(): void;
   redo(): void;
   manifest(): ApiEntry[];
+  /** Open the Reference page at this entry. */
+  openReference(name: string): void;
   /** Names defined by other cells (for completion). */
   names(): string[];
 }
@@ -153,22 +155,27 @@ const softWrap = ViewPlugin.fromClass(
 
 // -- completion & hover ------------------------------------------------------------------------
 
-function apiCompletion(e: ApiEntry): Completion {
+function apiCompletion(e: ApiEntry, prefix = ''): Completion {
   return {
-    label: e.name,
-    type: e.kind === 'function' ? 'function' : 'constant',
+    label: e.name.slice(prefix.length),
+    type: e.kind === 'module' ? 'namespace' : e.kind === 'value' ? 'constant' : e.kind,
     detail: e.signature.length > 48 ? e.signature.slice(0, 47) + '…)' : e.signature,
-    info: e.doc || undefined,
+    info: e.summary ? e.summary.replace(/`/g, '') : undefined,
   };
 }
 
 function threoSource(hooks: CellHooks) {
   return (ctx: CompletionContext): CompletionResult | null => {
-    const m = ctx.matchBefore(/\bthreo\.\w*/);
+    const m = ctx.matchBefore(/\bthreo\.(?:nn\.)?\w*/);
     if (!m) return null;
+    // `threo.` lists the package; `threo.nn.` lists the neural-network module
+    const prefix = m.text.startsWith('threo.nn.') ? 'nn.' : '';
+    const entries = hooks
+      .manifest()
+      .filter((e) => (prefix ? e.name.startsWith(prefix) : !e.name.includes('.')));
     return {
-      from: m.from + 'threo.'.length,
-      options: hooks.manifest().map(apiCompletion),
+      from: m.from + 'threo.'.length + prefix.length,
+      options: entries.map((e) => apiCompletion(e, prefix)),
       validFor: /^\w*$/,
     };
   };
@@ -196,8 +203,9 @@ function threoHover(hooks: CellHooks) {
     let b = a;
     while (a > 0 && /\w/.test(text[a - 1])) a--;
     while (b < text.length && /\w/.test(text[b])) b++;
-    if (a === b || !text.slice(0, a).endsWith('threo.')) return null;
-    const name = text.slice(a, b);
+    const before = text.slice(0, a);
+    if (a === b || !/\bthreo\.(nn\.)?$/.test(before)) return null;
+    const name = (before.endsWith('threo.nn.') ? 'nn.' : '') + text.slice(a, b);
     const entry = hooks.manifest().find((e) => e.name === name);
     if (!entry) return null;
     return {
@@ -211,12 +219,18 @@ function threoHover(hooks: CellHooks) {
         sig.className = 'cm-threoDoc-sig';
         sig.textContent = `threo.${entry.name}${entry.signature}`;
         dom.appendChild(sig);
-        if (entry.doc) {
+        if (entry.summary) {
           const doc = document.createElement('div');
           doc.className = 'cm-threoDoc-text';
-          doc.textContent = entry.doc;
+          doc.textContent = entry.summary.replace(/`/g, '');
           dom.appendChild(doc);
         }
+        const more = document.createElement('button');
+        more.className = 'cm-threoDoc-more';
+        more.textContent = 'Example and details in the reference →';
+        more.addEventListener('mousedown', (ev) => ev.preventDefault());
+        more.addEventListener('click', () => hooks.openReference(entry.name));
+        dom.appendChild(more);
         return { dom };
       },
     };

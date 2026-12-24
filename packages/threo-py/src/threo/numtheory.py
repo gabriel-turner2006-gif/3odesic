@@ -33,30 +33,37 @@ def log(x: Any, base: float = 10):
 
 
 def sec(x):
+    """Secant: 1 / cos(x)."""
     return 1 / np.cos(x)
 
 
 def csc(x):
+    """Cosecant: 1 / sin(x)."""
     return 1 / np.sin(x)
 
 
 def cot(x):
+    """Cotangent: 1 / tan(x)."""
     return 1 / np.tan(x)
 
 
 def arcsec(x):
+    """Inverse secant, in radians."""
     return np.arccos(1 / np.asarray(x, dtype=float))
 
 
 def arccsc(x):
+    """Inverse cosecant, in radians."""
     return np.arcsin(1 / np.asarray(x, dtype=float))
 
 
 def arccot(x):
+    """Inverse cotangent, in radians."""
     return np.arctan(1 / np.asarray(x, dtype=float))
 
 
 def sign(x):
+    """-1, 0 or 1: the sign of x."""
     return np.sign(x)
 
 
@@ -76,6 +83,7 @@ def mod(a: Any, b: Any):
 
 
 def gcd(*nums: Any) -> int:
+    """Greatest common divisor of whole numbers (or of a list)."""
     vals = _ints(nums)
     out = 0
     for v in vals:
@@ -84,6 +92,7 @@ def gcd(*nums: Any) -> int:
 
 
 def lcm(*nums: Any) -> int:
+    """Least common multiple of whole numbers (or of a list)."""
     vals = _ints(nums)
     out = 1
     for v in vals:
@@ -102,10 +111,12 @@ def factorial(n: Any):
 
 
 def nCr(n: int, r: int) -> int:
+    """Combinations: the number of ways to choose r of n things, order ignored."""
     return math.comb(int(n), int(r))
 
 
 def nPr(n: int, r: int) -> int:
+    """Permutations: the number of ordered ways to choose r of n things."""
     return math.perm(int(n), int(r))
 
 

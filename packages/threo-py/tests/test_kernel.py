@@ -196,6 +196,17 @@ def test_drag_mutates_live_object_and_reruns_dependents_only():
     run(go())
 
 
+def test_a_dragged_object_shows_its_new_value_in_its_own_cell():
+    async def go():
+        h = Harness()
+        await h.sync("A = threo.pointarray([(0, 0), (1, 1)])", "threo.plot(A)")
+        await h.k.handle({"type": "drag", "id": "c1:1", "index": 0, "x": 5, "y": 5})
+        assert h.r("c0")["display"]["items"][0] == "(5, 5)" and h.runs("c0") == 1
+        h.k.close()
+
+    run(go())
+
+
 def test_drag_respects_axis_constraint_and_on_drag_handlers():
     async def go():
         h = Harness()

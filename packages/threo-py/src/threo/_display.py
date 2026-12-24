@@ -19,6 +19,10 @@ def format_value(v: Any) -> dict | None:
     from .geometry import Point, PointArray
     from .scene import Plot
 
+    from .nn import Tensor
+
+    if isinstance(v, Tensor):
+        v = float(v.data) if v.data.ndim == 0 else v.data
     if v is None or isinstance(v, (Plot, Button)):
         return None
     if isinstance(v, (list, tuple)) and v and all(isinstance(x, Plot) for x in v):
