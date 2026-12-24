@@ -116,9 +116,25 @@ def test_html_backend_writes_a_standalone_page(tmp_path):
     path = threo.show(path=str(tmp_path / "g.html"), open_browser=False)
     html = open(path, encoding="utf-8").read()
     assert "ThreoRenderer.mountStatic" in html
+    assert '<link rel="icon" href="data:image/svg+xml,' in html
     assert '"kind":"points"' in html and '"kind":"fn"' in html
     assert "</script" not in html.split("<script>", 2)[2].split("</script>")[0][-20:]
 
+
+
+def test_static_page_icon_is_the_brand_mark():
+    """The tab icon in threo's HTML pages is a copy of brand/mark.svg (when the repo is here)."""
+    import pathlib
+    import re
+    from urllib.parse import unquote
+
+    from threo.backends.html import _ICON
+
+    mark = pathlib.Path(__file__).resolve().parents[3] / "brand" / "mark.svg"
+    if not mark.exists():
+        pytest.skip("not in the 3odesic repository")
+    path = re.compile(r' d="([^"]+)"')
+    assert path.search(unquote(_ICON))[1] == path.search(mark.read_text())[1]
 
 def test_inequality_margins_give_smooth_edges():
     from threo._sampling import region_field

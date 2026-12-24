@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import logo from '../../../brand/logo-white.svg';
+import mark from '../../../brand/mark.svg';
 import * as I from './icons';
 import { bridge } from './state/bridge';
 import { emptyDoc, newSeed } from './state/doc';
@@ -97,12 +99,8 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand" title="3odesic">
-        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
-          <rect width="32" height="32" rx="8" fill="#1f2a44" />
-          <path d="M6 24 C 11 6, 15 6, 18 16 S 24 26, 27 8" stroke="#6fa8ff" strokeWidth="2.6" fill="none" strokeLinecap="round" />
-          <circle cx="18" cy="16" r="3.2" fill="#ff7a59" />
-        </svg>
-        <span className="brand-name">3odesic</span>
+        <img className="brand-logo" src={logo} alt="3odesic" />
+        <img className="brand-mark" src={mark} alt="3odesic" />
       </div>
       <Popover
         className="menu file-menu"

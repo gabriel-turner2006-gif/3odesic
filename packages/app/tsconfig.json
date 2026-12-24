@@ -24,6 +24,7 @@
     "src"
   ],
   "exclude": [
-    "src/sw-template.js"
+    "src/sw-template.js",
+    "src/brand.test.ts"
   ]
 }

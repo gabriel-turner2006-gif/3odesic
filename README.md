@@ -1,4 +1,9 @@
-# 3odesic
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/logo-white.svg">
+    <img src="brand/logo.svg" alt="3odesic" height="64">
+  </picture>
+</h1>
 
 Desmos, but for code. Every cell is ordinary Python and draws as you type. It runs in the browser, works offline, and comes with `threo`, a library modelled on Desmos's functions.
 
@@ -92,6 +97,7 @@ protocol/            Scene protocol v1: the JSON + typed-array format plots are 
 packages/threo-py/   The threo package, plus threo/kernel.py (the reactive cell runner)
 packages/renderer/   Canvas 2D graph (no framework). It is bundled into the app and into threo for local use
 packages/app/        React app. Python runs in a Web Worker (Pyodide) and the UI never blocks on it
+brand/               The logo, icons and colours. brand/mark.py draws them
 ```
 
 The browser and local Python both draw through the same scene protocol and the same renderer. Other languages, and later AI agents, can target the same protocol. Where the project is going, and the decisions behind it, are in [ROADMAP.md](ROADMAP.md).
