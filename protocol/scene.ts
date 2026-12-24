@@ -12,7 +12,8 @@ export const PROTOCOL_VERSION = 1;
 export type NumArray = Float64Array | ArrayLike<number | null>;
 
 export type LineDash = 'solid' | 'dashed' | 'dotted';
-export type DragMode = 'xy' | 'x' | 'y';
+/** `r` keeps the point on its line through the origin, `theta` on its circle about the origin. */
+export type DragMode = 'xy' | 'x' | 'y' | 'r' | 'theta';
 
 export interface Style {
   color: string;
@@ -88,6 +89,8 @@ export interface Settings {
   viewport?: [number, number, number, number];
   grid?: boolean;
   axes?: boolean;
+  /** A polar grid (circles about the origin and rays every π/12) instead of a square one. */
+  polar?: boolean;
 }
 
 export type SceneOp =

@@ -39,7 +39,7 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
       "arccsc", "arccot", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh"]),
     ("Geometry", "Points, shapes and transformations. Plotted points can be dragged, and cells that "
      "use them follow along.",
-     ["point", "pointarray", "segment", "line", "ray", "vector", "polygon", "circle", "distance",
+     ["point", "pointarray", "polarpoint", "segment", "line", "ray", "vector", "polygon", "circle", "distance",
       "nearest", "midpoint", "angle", "translate", "rotate", "dilate", "reflect",
       "Point", "PointArray", "Segment", "Line", "Ray", "Vector", "Polygon", "Circle"]),
     ("Plotting", "Drawing on the graph. `plot` takes almost anything; the rest make special kinds "
@@ -114,6 +114,9 @@ MEMBERS: dict[str, list[tuple[str, str]]] = {
     "Point": [
         (".x", "The x coordinate. Assign to it to move the point."),
         (".y", "The y coordinate. Assign to it to move the point."),
+        (".r", "Distance from the origin. Assign to it to move the point along its ray."),
+        (".theta", "Angle from the positive x-axis, in radians (−π to π). Assign to it to move "
+                   "the point around its circle."),
         (".set(x, y)", "Move the point to (x, y)."),
         (".copy()", "An independent copy."),
     ],
@@ -122,6 +125,8 @@ MEMBERS: dict[str, list[tuple[str, str]]] = {
         ("P[i] = (x, y)", "Move the i-th point."),
         (".x", "All the x coordinates, as a list. Assign a list to replace them."),
         (".y", "All the y coordinates, as a list. Assign a list to replace them."),
+        (".r", "Every point's distance from the origin. Assign a list to move them along their rays."),
+        (".theta", "Every point's angle, in radians. Assign a list to move them around their circles."),
         (".append(p)", "Add a point at the end."),
         (".extend(points)", "Add several points at the end."),
         (".insert(i, p)", "Add a point at position i."),
@@ -371,6 +376,8 @@ EXAMPLES: dict[str, list[str]] = {
     # Geometry
     "point": ["A = threo.point(1, 2)\nthreo.plot(A, label=True)  # drag it"],
     "pointarray": ["P = threo.pointarray([(0, 0), (1, 2), (3, 1)])\nthreo.plot(P)"],
+    "polarpoint": ['P = threo.polarpoint(2, threo.pi / 3)\nthreo.plot(P, drag="theta")  # drag it around its circle',
+                   "P.r, P.theta  # its polar coordinates"],
     "segment": ["threo.plot(threo.segment((0, 0), (3, 2)))"],
     "line": ["threo.plot(threo.line((0, 0), (1, 2)))"],
     "ray": ["threo.plot(threo.ray((0, 0), (2, 1)))"],
@@ -400,14 +407,15 @@ EXAMPLES: dict[str, list[str]] = {
     # Plotting
     "plot": ["threo.plot(lambda x: x * threo.sin(x), color=\"purple\", width=3)"],
     "curve": ["threo.plot(threo.curve(threo.cos, lambda t: threo.sin(2 * t), t=(0, threo.tau)))"],
-    "polar": ["threo.plot(threo.polar(lambda th: 1 + threo.cos(th)))"],
+    "polar": ["threo.plot(threo.polar(lambda th: th / 4, theta=(0, 6 * threo.pi)))  # a spiral, three turns",
+              "threo.plot(lambda r, theta: r < 1 + threo.cos(theta))  # inside a cardioid"],
     "xfunc": ["threo.plot(threo.xfunc(lambda y: y**2 - 2))"],
     "implicit": ["threo.plot(threo.implicit(lambda x, y: x**2 + 3 * y**4 - 2))"],
     "inequality": ["threo.plot(threo.inequality(lambda x, y: y > x**2))"],
     "label": ["threo.plot(threo.label(\"the origin\", (0, 0)))"],
     "histogram": ["threo.plot(threo.histogram(threo.normrandom(300, 0, 1), width=0.25))"],
     "viewport": ["threo.viewport(-5, 5, -3, 3)"],
-    "grid": ["threo.grid(show=False)  # hide the grid lines (the ⚙ menu turns them back on)"],
+    "grid": ["threo.grid(polar=True)  # circles about the origin and rays every π/12"],
     "clear": ["threo.plot(threo.point(1, 1))\nthreo.clear()  # removes the plots this cell has made so far"],
     "show": ["threo.show()  # in local Python, opens the graph in your browser; in 3odesic it's already shown"],
     "scene": ["threo.plot(threo.point(1, 2))\n[obj[\"kind\"] for obj in threo.scene()[\"objects\"]]"],

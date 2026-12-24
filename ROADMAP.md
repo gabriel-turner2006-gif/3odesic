@@ -15,6 +15,7 @@ Where 3odesic is going, and the product decisions that shape it.
 - Packages: scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely, scikit-learn, xgboost, lightgbm, scikit-image and pillow are served by 3odesic and load when a cell imports them. The rest of the Pyodide distribution loads from its CDN. Both are cached for offline use after first use.
 - `threo.nn`, live training (layer 1 of the machine-learning plan below), with the "Neural network" example.
 - The Reference page: a searchable dictionary of every `threo` name, with an example for each that can be added to the graph. Editor hovers link to it.
+- Polar coordinates: polar curves, equations and regions in r and θ (over any number of turns), a polar grid, `polarpoint`, and dragging a point around its circle or along its ray.
 
 ## Machine learning
 
@@ -53,6 +54,7 @@ PyTorch, JAX, GPUs, big datasets and long runs go to a job on 3odesic's servers,
 ## Next
 
 - **3D:** a three.js renderer, `threo.plot3d`, surfaces and orbit controls, on the same scene protocol.
+- **Degrees:** a graph setting that makes the trig functions, `P.theta`, polar plots and the polar grid's labels use degrees instead of radians, as Desmos does.
 
 ## Later
 

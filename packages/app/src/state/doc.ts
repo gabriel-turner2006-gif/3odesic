@@ -23,7 +23,8 @@ export interface GraphDoc {
   title: string;
   seed: number;
   viewport: [number, number, number, number] | null;
-  settings: { grid: boolean; axes: boolean };
+  /** `polar` draws circles and rays instead of a square grid. */
+  settings: { grid: boolean; axes: boolean; polar: boolean };
   cells: Cell[];
 }
 
@@ -46,7 +47,7 @@ export function emptyDoc(): GraphDoc {
     title: 'Untitled graph',
     seed: newSeed(),
     viewport: null,
-    settings: { grid: true, axes: true },
+    settings: { grid: true, axes: true, polar: false },
     cells: [cell('')],
   };
 }
@@ -65,7 +66,7 @@ export function parseDoc(text: string): GraphDoc {
     title: d.title || 'Untitled graph',
     seed: typeof d.seed === 'number' ? d.seed : newSeed(),
     viewport: validViewport(d.viewport) ? d.viewport : null,
-    settings: { grid: d.settings?.grid ?? true, axes: d.settings?.axes ?? true },
+    settings: { grid: d.settings?.grid ?? true, axes: d.settings?.axes ?? true, polar: d.settings?.polar ?? false },
     cells: d.cells.map((c) => ({
       id: String(c.id || newId()),
       type: (['code', 'note', 'folder'] as const).includes(c.type) ? c.type : 'code',
@@ -145,6 +146,11 @@ export function toPython(doc: GraphDoc, order: string[] | null, fns: Record<stri
     'import threo',
     '',
   ];
+  const { grid, axes, polar } = doc.settings;
+  if (!grid || !axes || polar) {
+    const args = [grid ? '' : 'show=False', axes ? '' : 'axes=False', polar ? 'polar=True' : ''].filter(Boolean);
+    lines.push(`threo.grid(${args.join(', ')})`, '');
+  }
   if (ordered.some((c) => /\bawait\b/.test(c.code))) {
     lines.push('# note: cells using top-level `await` need an async runner (e.g. Jupyter) to run locally', '');
   }

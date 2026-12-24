@@ -5,6 +5,7 @@ import { hitPoint } from '../src/hit';
 import { SceneStore } from '../src/scene';
 import { Viewport } from '../src/viewport';
 import { toF64 } from '../src/arrays';
+import { clipSegment, constrainDrag, piFraction, radialRange, rayExit, visibleAngles } from '../src/polar';
 
 describe('grid', () => {
   it('picks 1-2-5 major steps', () => {
@@ -139,5 +140,47 @@ describe('scene store', () => {
     const f = new Float64Array([1, 2]);
     expect(toF64(f)).toBe(f);
     expect(Array.from(toF64([1, null]))).toEqual([1, NaN]);
+  });
+});
+
+describe('polar', () => {
+  it('labels angles as fractions of π', () => {
+    expect([0, 1, 2, 3, 4, 6, 8, 11, 12].map((k) => piFraction(k, 6))).toEqual(['0', 'π/6', 'π/3', 'π/2', '2π/3', 'π', '4π/3', '11π/6', '2π']);
+    expect(piFraction(-1, 4)).toBe('−π/4');
+  });
+
+  it('measures how far a view is from the origin, and which directions cross it', () => {
+    expect(radialRange({ xmin: -1, xmax: 1, ymin: -1, ymax: 1 })).toEqual({ near: 0, far: Math.SQRT2 });
+    const r = radialRange({ xmin: 3, xmax: 5, ymin: -1, ymax: 1 });
+    expect(r.near).toBe(3);
+    expect(r.far).toBeCloseTo(Math.hypot(5, 1));
+    expect(visibleAngles({ xmin: -1, xmax: 1, ymin: -1, ymax: 1 })).toBeNull();
+    const [lo, hi] = visibleAngles({ xmin: 1, xmax: 2, ymin: -1, ymax: 1 })!;
+    expect(lo).toBeCloseTo(-Math.PI / 4);
+    expect(hi).toBeCloseTo(Math.PI / 4);
+    // across the negative x-axis the window doesn't wrap the wrong way round
+    const [a, b] = visibleAngles({ xmin: -2, xmax: -1, ymin: -1, ymax: 1 })!;
+    expect(b - a).toBeCloseTo(Math.PI / 2);
+    expect((a + b) / 2).toBeCloseTo(Math.PI);
+  });
+
+  it('clips rays to the view and finds where they leave it', () => {
+    const box = { xmin: -1, xmax: 1, ymin: -1, ymax: 1 };
+    expect(clipSegment(0, 0, 10, 10, box)).toEqual([0, 0, 1, 1]);
+    expect(clipSegment(2, 2, 10, 10, box)).toBeNull();
+    expect(rayExit(0, 0, 1, 0, box)).toBe(1);
+    expect(rayExit(-5, 0, 1, 0, box)).toBe(6);
+    expect(rayExit(-5, 0, -1, 0, box)).toBeNull();
+    expect(rayExit(-5, 3, 1, 0, box)).toBeNull();
+  });
+
+  it('keeps a dragged point on its ray or its circle', () => {
+    expect(constrainDrag('r', 3, 4, 10, 0)).toEqual([expect.closeTo(3.6), expect.closeTo(4.8)]);
+    expect(constrainDrag('r', 3, 4, -3, -4)).toEqual([expect.closeTo(-3), expect.closeTo(-4)]); // through the origin
+    expect(constrainDrag('r', 0, 0, 1, 1, [1, 0])).toEqual([1, 0]);
+    expect(constrainDrag('theta', 3, 4, 0, 1)).toEqual([0, 5]);
+    expect(constrainDrag('theta', 3, 4, 0, 0)).toEqual([3, 4]);
+    expect(constrainDrag('x', 3, 4, 7, 9)).toEqual([7, 4]);
+    expect(constrainDrag('xy', 3, 4, 7, 9)).toEqual([7, 9]);
   });
 });
