@@ -17,6 +17,8 @@ export interface KernelEvents {
   onBootError(error: string): void;
   onUpdate(u: KernelUpdate): void;
   onBusy(busy: boolean, limited: boolean): void;
+  /** What is loading before a run ("Loading scikit-learn, scipy…"), or null. */
+  onPackages(text: string | null): void;
   /** Called when the worker had to be restarted because code hung without interrupt support. */
   onRestart(hungCell: string | null): void;
 }
@@ -93,6 +95,9 @@ export class KernelClient {
         this.busy = false;
         this.clearTimer();
         this.events.onBusy(false, false);
+        break;
+      case 'packages':
+        this.events.onPackages(m.text);
         break;
       case 'cell-start':
         this.runningCell = m.id;

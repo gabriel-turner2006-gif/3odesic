@@ -23,6 +23,8 @@ import asyncio
 import builtins
 import copy
 import heapq
+import importlib
+import importlib.util
 import inspect
 import io
 import json
@@ -775,6 +777,9 @@ class Kernel:
         message = str(e)
         if isinstance(e, NameError) and getattr(e, "name", None):
             message += " (no cell defines it yet)"
+        elif isinstance(e, ModuleNotFoundError) and "Pyodide distribution" in message:
+            # Pyodide's own advice (micropip) doesn't apply: 3odesic loads packages itself
+            message = f"couldn't load the package for '{e.name}' (are you offline?)"
         return {"type": type(e).__name__, "message": message, "line": line, "traceback": "\n".join(lines[-8:])}
 
     # -- callbacks, loops, mutation reactivity -------------------------------------------
@@ -1160,6 +1165,44 @@ _EXPORT_NOISE = re.compile(
 def _keep(line: str) -> bool:
     s = line.strip()
     return s not in _SKIP_IMPORT and not _EXPORT_NOISE.match(s)
+
+
+def imported_modules(code: str) -> list[str]:
+    """Every module a cell imports (``import a.b``, ``from c import d``), in order, including
+    imports inside functions. Code that doesn't parse imports nothing."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    mods: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mods.append(node.module)
+            mods += [f"{node.module}.{a.name}" for a in node.names if a.name != "*"]
+    return list(dict.fromkeys(mods))
+
+
+def preimport(code: str, on_import: Callable[[str], Any] | None = None) -> list[str]:
+    """Import what a cell imports, ahead of running it, so that a slow first import (scikit-learn
+    takes seconds) isn't counted against the time limit for runs started by typing. Failures
+    are ignored here: the cell reports them when it runs. ``on_import(name)`` is called before
+    each new import. Returns the modules newly imported."""
+    done = []
+    for name in imported_modules(code):
+        if name in sys.modules:
+            continue
+        try:
+            if importlib.util.find_spec(name) is None:  # `from m import f`: f isn't a module
+                continue
+            if on_import is not None:
+                on_import(name)
+            importlib.import_module(name)
+        except Exception:  # noqa: BLE001 - the cell reports real import errors when it runs
+            continue
+        done.append(name)
+    return done
 
 
 def split_source(code: str) -> list[str]:

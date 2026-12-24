@@ -17,7 +17,7 @@ Requirements: Node ≥ 22.12 (22.8 works, see below), pnpm, and [uv](https://doc
 
 ```sh
 pnpm install
-pnpm dev            # http://localhost:5173. Downloads Python (Pyodide) into packages/app/public/pyodide the first time
+pnpm dev            # http://localhost:5173. Downloads Python (Pyodide) and the bundled packages (~76 MB) into packages/app/public/pyodide the first time
 ```
 
 | Command | What it does |
@@ -33,7 +33,7 @@ The Python package lives in `packages/threo-py`:
 
 ```sh
 cd packages/threo-py
-uv venv && uv pip install -e . pytest ruff
+uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same packages the app bundles
 .venv/bin/python -m pytest
 ```
 
@@ -51,6 +51,18 @@ uv venv && uv pip install -e . pytest ruff
 - **Runaway code.** A run started by typing or dragging that takes more than about 1.5 s is paused, and the cell shows "Run anyway". **Stop** (or ⌘/Ctrl+.) interrupts anything.
 - **The colour dot** hides or shows a cell's plots; right-click it to pick a colour. Click a point on the graph to highlight its cell, and double-click a draggable point to type exact coordinates.
 - **Files.** Graphs autosave in the browser. The ☰ menu saves and opens `.3o.json` files and opens `.py` files. **Export Python** writes a script with the cells in dependency order, which runs with the local `threo` package. Opening an exported script splits it back into its code cells (folders and notes are not kept).
+
+## Packages
+
+`threo`, `np` (numpy) and `math` are ready in every cell, and the whole Python standard library can be imported. Other packages load the first time a cell imports them (the top bar says what is loading), and that first load doesn't count against the time limit for live typing.
+
+| | Packages |
+|---|---|
+| **Bundled** (served by 3odesic; offline once used) | scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely, scikit-learn, xgboost, lightgbm, scikit-image, pillow |
+| **Any other package in the [Pyodide distribution](https://pyodide.org/en/stable/usage/packages-in-pyodide.html)** (from its CDN the first time, so online; cached afterwards) | polars, pyarrow, duckdb, opencv-python, astropy, biopython, sqlalchemy and ~300 more |
+| **Not available in the browser** | PyTorch, TensorFlow and JAX (no WebAssembly builds), and packages with native code Pyodide doesn't build |
+
+Browser Python is single-threaded (scikit-learn's `n_jobs` has no effect), has no GPU, and can use up to about 4 GB of memory. Locally, `pip install "threo[ml]"` installs the bundled set, and anything else you install works as usual. The bundled list lives in `packages/app/scripts/fetch-pyodide.mjs`; keep it in step with the `science` and `ml` extras in `packages/threo-py/pyproject.toml`.
 
 ## threo at a glance
 
@@ -76,10 +88,10 @@ In the app, hover over `threo.<name>` to see its signature and docs, or type `th
 protocol/            Scene protocol v1: the JSON + typed-array format plots are sent in
 packages/threo-py/   The threo package, plus threo/kernel.py (the reactive cell runner)
 packages/renderer/   Canvas 2D graph (no framework). It is bundled into the app and into threo for local use
-packages/app/        React app. Python runs in a Web Worker (Pyodide + numpy) and the UI never blocks on it
+packages/app/        React app. Python runs in a Web Worker (Pyodide) and the UI never blocks on it
 ```
 
-The browser and local Python both draw through the same scene protocol and the same renderer. Other languages, and later AI agents, can target the same protocol.
+The browser and local Python both draw through the same scene protocol and the same renderer. Other languages, and later AI agents, can target the same protocol. Where the project is going, and the decisions behind it, are in [ROADMAP.md](ROADMAP.md).
 
 ## Notes
 

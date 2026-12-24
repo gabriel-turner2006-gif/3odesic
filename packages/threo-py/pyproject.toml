@@ -13,6 +13,12 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Visualization",
 ]
 
+# The packages the 3odesic web app serves itself (see packages/app/scripts/fetch-pyodide.mjs),
+# so the same imports work locally: pip install "threo[ml]"
+[project.optional-dependencies]
+science = ["scipy", "sympy", "pandas", "statsmodels", "networkx", "matplotlib", "shapely"]
+ml = ["threo[science]", "scikit-learn", "xgboost", "lightgbm", "scikit-image", "pillow"]
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
 

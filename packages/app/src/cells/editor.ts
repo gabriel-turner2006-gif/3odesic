@@ -3,6 +3,7 @@ import {
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
+  closeCompletion,
   completionKeymap,
   completionStatus,
   type Completion,
@@ -122,6 +123,20 @@ function wrapDecorations(view: EditorView): DecorationSet {
   }
   return b.finish();
 }
+
+// Completions open a moment after a keystroke. If Enter has already moved the cursor to a new
+// cell by then, the list would open in the cell just left and stay there: close it.
+const completionFollowsFocus = ViewPlugin.fromClass(
+  class {
+    update(u: ViewUpdate) {
+      if (completionStatus(u.state) !== null && !u.view.hasFocus) {
+        queueMicrotask(() => {
+          if (!u.view.hasFocus) closeCompletion(u.view);
+        });
+      }
+    }
+  },
+);
 
 const softWrap = ViewPlugin.fromClass(
   class {
@@ -344,6 +359,7 @@ export function cellExtensions(hooks: CellHooks, onChange: (code: string) => voi
     pythonLanguage.data.of({ autocomplete: threoSource(hooks) }),
     pythonLanguage.data.of({ autocomplete: namesSource(hooks) }),
     autocompletion({ icons: false, activateOnTypingDelay: 60 }),
+    completionFollowsFocus,
     threoHover(hooks),
     closeBrackets(),
     bracketMatching(),

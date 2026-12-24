@@ -348,3 +348,42 @@ test('equations and inequalities in x and y draw curves and regions', async ({ p
   await page.evaluate(() => (window as any).__3o.store.getState().setCode('b', 'b = 2'));
   await expect.poll(async () => (await result(page, 'e'))!.runCount).toBe(2);
 });
+
+test('scientific and machine-learning packages load on import, and work offline after', async ({ page, context }) => {
+  await page.goto('./?new');
+  await ready(page);
+  // package downloads are cached by the service worker once it controls the page
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  if (!(await page.evaluate(() => navigator.serviceWorker.controller != null))) {
+    await page.reload();
+    await ready(page);
+  }
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__loading = [];
+    w.__3o.store.subscribe((s: any) => s.kernel.loading && w.__loading.push(s.kernel.loading));
+  });
+  await page.locator('.cm-content').first().click();
+  // typed live: loading scikit-learn and its first import mustn't trip the typing time limit
+  await typeLine(page, 'from sklearn.linear_model import LinearRegression');
+  await typeLine(page, 'X = np.arange(10.0)');
+  await typeLine(page, 'model = LinearRegression().fit(X.reshape(-1, 1), 3*X + 2)');
+  await typeLine(page, 'round(float(model.predict([[10]])[0]), 6)');
+  await typeLine(page, 'import scipy.special as sps');
+  await typeLine(page, 'sps.gamma(5)', false);
+  const values = async () =>
+    page.evaluate(() => {
+      const s = (window as any).__3o.store.getState();
+      return s.doc.cells.map((c: any) => s.results[c.id]?.display?.text ?? s.results[c.id]?.status ?? '-').join(' | ');
+    });
+  await expect.poll(values, { timeout: 60_000 }).toMatch(/\| 32 \|.*\| 24$/);
+  expect(await page.evaluate(() => (window as any).__loading.join(' '))).toMatch(/Loading .*scikit-learn/);
+
+  // offline: the reopened graph loads the same packages from the cache
+  await page.waitForTimeout(1500); // autosave
+  await context.setOffline(true);
+  await page.goto('./');
+  await ready(page);
+  await expect.poll(values, { timeout: 60_000 }).toMatch(/\| 32 \|.*\| 24$/);
+  await context.setOffline(false);
+});
