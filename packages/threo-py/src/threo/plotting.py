@@ -14,6 +14,8 @@ from ._runtime import RT, Viewport, in_kernel
 from ._util import is_number
 from .dist import Distribution
 from .geometry import Circle, Line, Point, PointArray, Polygon, Ray, Segment, Vector, _is_pair
+from .nn import Module
+from .observable import Observable
 from .regress import Fit
 from .scene import Plot
 from .style import resolve
@@ -244,6 +246,10 @@ def _classify(obj: Any) -> tuple[str, Any, str | None]:
         return ("bars" if obj.discrete else "fn"), obj, None
     if isinstance(obj, Fit):
         return "fn", obj, None
+    if isinstance(obj, _ClassRegion):
+        return "region", obj, None
+    if isinstance(obj, Module):
+        return _classify_model(obj)
     if callable(obj) and _two_variables(obj):
         # like Desmos: an equation or expression in x and y is a curve, an inequality a region
         if S.xy_kind(obj) == "inequality":
@@ -264,6 +270,55 @@ def _classify(obj: Any) -> tuple[str, Any, str | None]:
         if arr.ndim == 1:
             raise TypeError("to plot a list of numbers, pair it with another list: threo.plot(X, Y)")
     raise TypeError(f"threo.plot can't draw a {type(obj).__name__}")
+
+
+def _classify_model(m: Module) -> tuple[str, Any, str | None]:
+    """A network of x is a curve; a classifier of (x, y) is the region it calls class 1, or one
+    region per class when it has several outputs."""
+    n_in, n_out = m.n_in, m.n_out
+    if n_in == 1 and n_out == 1:
+        return "fn", m, None
+    if n_in == 2 and n_out == 1:
+        return "region", m, None
+    if n_in == 2 and n_out:
+        return "many", [_ClassRegion(m, k) for k in range(n_out)], None
+    raise TypeError(f"threo.plot draws networks with 1 input (a curve) or 2 inputs (regions); this one has {n_in}")
+
+
+class _ClassRegion(Plottable, Observable):
+    """Where a classifier picks class ``k``. Redraws whenever the model learns."""
+
+    def __init__(self, model: Module, k: int):
+        self.model, self.k = model, k
+
+    _version = property(lambda self: self.model._version)  # type: ignore[assignment]
+    _stable_plot = True  # what it draws depends only on the model (see Plot.key)
+
+    def __eq__(self, other):
+        return isinstance(other, _ClassRegion) and other.model is self.model and other.k == self.k
+
+    def __hash__(self):
+        return hash((id(self.model), self.k))
+
+    def __repr__(self):
+        return f"class {self.k} region"
+
+
+def _model_field(src: Any) -> Callable:
+    """A network as a field over (x, y): positive where it picks the class, with a smooth margin
+    (the score), so the boundary is traced exactly."""
+    model, k = (src.model, src.k) if isinstance(src, _ClassRegion) else (src, None)
+
+    def field(x: Any, y: Any) -> np.ndarray:
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        out = model.predict(np.column_stack([x.ravel(), y.ravel()]))
+        if k is None:
+            m = out[:, 0]
+        else:
+            m = out[:, k] - np.delete(out, k, axis=1).max(axis=1)
+        return m.reshape(x.shape)
+
+    return field
 
 
 def _two_variables(f: Callable) -> bool:
@@ -308,6 +363,10 @@ def _ser_fn(h: Plot) -> dict:
         return {"axis": "y", "xs": xs, "ys": ys}
     if isinstance(src, Distribution):
         xs, ys = S.sample_function(src.pdf, "x", domain=src.plot_domain(), errs=h.errors)
+        return {"axis": "x", "xs": xs, "ys": ys}
+    if isinstance(src, Module):
+        xs, ys = S.sample_function(lambda t: src.predict(np.reshape(t, (-1, 1)))[:, 0].reshape(np.shape(t)),
+                                   "x", errs=h.errors)
         return {"axis": "x", "xs": xs, "ys": ys}
     f = src if callable(src) else None
     if f is None:
@@ -366,6 +425,10 @@ def _ser_implicit(h: Plot) -> dict:
 
 
 def _ser_region(h: Plot) -> dict:
+    if isinstance(h.source, (Module, _ClassRegion)):
+        # a coarser grid keeps a training network at full frame rate; the field is smooth, so
+        # the traced boundary stays sharp
+        return S.sample_region(_model_field(h.source), 8.0, h.errors)
     return S.sample_region(h.source.pred, 4.0, h.errors)
 
 

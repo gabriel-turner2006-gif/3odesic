@@ -349,6 +349,8 @@ class _Shape:
 
 
 class Segment(_Shape):
+    """A line segment between two points ``a`` and ``b``."""
+
     def __init__(self, a: Any, b: Any):
         self.a, self.b = Point(*_xy(a)), Point(*_xy(b))
 
@@ -399,6 +401,8 @@ class Vector(Segment):
 
 
 class Polygon(_Shape):
+    """A closed shape through a list of vertices."""
+
     def __init__(self, points: Any):
         self.vertices = pointarray(points) if not isinstance(points, PointArray) else points.copy()
 
@@ -431,6 +435,8 @@ class Polygon(_Shape):
 
 
 class Circle(_Shape):
+    """A circle with a ``center`` and radius ``r``."""
+
     def __init__(self, center: Any, r: float):
         self.center = Point(*_xy(center))
         self.r = float(r)
@@ -458,14 +464,17 @@ class Circle(_Shape):
 
 
 def segment(a: Any, b: Any) -> Segment:
+    """The line segment from ``a`` to ``b``."""
     return Segment(a, b)
 
 
 def line(a: Any, b: Any) -> Line:
+    """The infinite line through ``a`` and ``b``."""
     return Line(a, b)
 
 
 def ray(a: Any, b: Any) -> Ray:
+    """A ray starting at ``a`` and passing through ``b``."""
     return Ray(a, b)
 
 
@@ -487,6 +496,7 @@ def polygon(*points: Any) -> Polygon:
 
 
 def circle(center: Any, r: float) -> Circle:
+    """The circle with this center and radius ``r``."""
     return Circle(center, r)
 
 
@@ -523,6 +533,7 @@ def nearest(a: Any, targets: Any):
 
 
 def midpoint(a: Any, b: Any):
+    """The point halfway between ``a`` and ``b`` (works on lists of points too)."""
     A, B = _coords(a), _coords(b)
     m = (A + B) / 2
     return _from_coords(m)

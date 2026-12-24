@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatCoord, formatTick, niceStep, ticks } from '../src/grid';
-import { contour } from '../src/marching';
+import { contour, regionMask } from '../src/marching';
 import { hitPoint } from '../src/hit';
 import { SceneStore } from '../src/scene';
 import { Viewport } from '../src/viewport';
@@ -85,6 +85,25 @@ describe('marching squares', () => {
   it('returns nothing for a field without crossings', () => {
     const values = new Float64Array(9).fill(1);
     expect(contour({ xmin: 0, xmax: 1, ymin: 0, ymax: 1, nx: 3, ny: 3, values }).length).toBe(0);
+  });
+});
+
+describe('region shading', () => {
+  it('shades a finer image whose edge follows the interpolated boundary', () => {
+    // field = x + 0.5 on x in [-1, 1] (5 columns): inside where x > 0, between samples 2 and 3
+    const nx = 5;
+    const ny = 2;
+    const values = new Float64Array(nx * ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) values[j * nx + i] = -1 + i * 0.5 + 0.5;
+    const k = 4;
+    const mask = regionMask({ xmin: -1, xmax: 1, ymin: 0, ymax: 1, nx, ny, values }, k);
+    expect(mask.length).toBe(nx * k * ny * k);
+    const row = Array.from(mask.slice(0, nx * k));
+    // image pixel p covers grid position (p + 0.5) / k - 0.5; x = 0 is grid position 2
+    const first = row.indexOf(1);
+    expect((first + 0.5) / k - 0.5).toBeGreaterThan(2);
+    expect((first - 0.5) / k - 0.5).toBeLessThanOrEqual(2);
+    expect(row.slice(first).every((v) => v === 1)).toBe(true);
   });
 });
 

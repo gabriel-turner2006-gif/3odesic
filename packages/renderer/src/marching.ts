@@ -65,3 +65,52 @@ function interp(a: number, b: number): number {
   const d = a - b;
   return d === 0 ? 0.5 : a / d;
 }
+
+/**
+ * Which pixels of a `k`× finer image of the field lie above `level`, reading the field between
+ * samples by bilinear interpolation. A shaded region drawn from this mask meets its traced
+ * boundary instead of showing the grid's staircase. Pixel (p, r) has its centre at grid
+ * position ((p + 0.5) / k - 0.5, …), with image row 0 at the top (ymax).
+ */
+export function regionMask(f: Field, k: number): Uint8Array {
+  const { nx, ny, values } = f;
+  const W = nx * k;
+  const H = ny * k;
+  const out = new Uint8Array(W * H);
+  if (nx < 2 || ny < 2) {
+    for (let r = 0; r < H; r++) {
+      for (let p = 0; p < W; p++) out[r * W + p] = values[(ny - 1 - Math.floor(r / k)) * nx + Math.floor(p / k)] > 0.5 ? 1 : 0;
+    }
+    return out;
+  }
+  const cell = (n: number, m: number) => {
+    const idx = new Int32Array(m);
+    const frac = new Float64Array(m);
+    for (let p = 0; p < m; p++) {
+      const u = Math.min(Math.max((p + 0.5) / k - 0.5, 0), n - 1);
+      const i = Math.min(Math.floor(u), n - 2);
+      idx[p] = i;
+      frac[p] = u - i;
+    }
+    return [idx, frac] as const;
+  };
+  const [ci, cf] = cell(nx, W);
+  const [rj, rf] = cell(ny, H); // counted from the bottom row of the field
+  for (let r = 0; r < H; r++) {
+    const fromBottom = H - 1 - r;
+    const j = rj[fromBottom];
+    const fv = rf[fromBottom];
+    const base = j * nx;
+    for (let p = 0; p < W; p++) {
+      const i = ci[p];
+      const fu = cf[p];
+      const a = values[base + i];
+      const b = values[base + i + 1];
+      const c = values[base + nx + i];
+      const d = values[base + nx + i + 1];
+      const v = (a + (b - a) * fu) * (1 - fv) + (c + (d - c) * fu) * fv;
+      out[r * W + p] = v > 0.5 ? 1 : 0;
+    }
+  }
+  return out;
+}

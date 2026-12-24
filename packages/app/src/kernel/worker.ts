@@ -72,14 +72,14 @@ async function boot(files: Record<string, string>, buf: SharedArrayBuffer | null
 import sys
 sys.path.insert(0, ${JSON.stringify(root)})
 import threo
-from threo.kernel import Kernel, api_manifest, preimport as _3o_preimport
+from threo.kernel import Kernel, api_reference, preimport as _3o_preimport
 import json as _json
 _3o_kernel = Kernel(emit=_3o_emit, seed=${Math.floor(seed)}, on_cell_start=_3o_cell_start)
 `);
     kernel = py.globals.get('_3o_kernel');
-    const manifest = JSON.parse(String(py.runPython('_json.dumps(api_manifest())')));
+    const reference = JSON.parse(String(py.runPython('_json.dumps(api_reference())')));
     const version = String(py.runPython('sys.version.split()[0]'));
-    post({ type: 'ready', python: version, manifest });
+    post({ type: 'ready', python: version, manifest: reference.entries, categories: reference.categories });
     void pump();
   } catch (err) {
     post({ type: 'boot-error', error: String((err as Error)?.stack || err) });

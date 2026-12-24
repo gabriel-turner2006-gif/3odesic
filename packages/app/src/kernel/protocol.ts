@@ -88,11 +88,30 @@ export interface KernelUpdate {
   active: number;
 }
 
+/** One public name of threo, as the Reference page and autocomplete show it. */
 export interface ApiEntry {
+  /** "mean", or "nn.MLP" for threo.nn.MLP */
   name: string;
   signature: string;
+  kind: 'function' | 'class' | 'value' | 'module';
+  category: string;
+  /** One plain sentence or two (light markdown: `code`). */
+  summary: string;
+  /** Anything more, as paragraphs, "* " lists and indented code. */
   doc: string;
-  kind: 'function' | 'value';
+  /** Example cells, ready to add to a graph. */
+  example: string[];
+  /** Names the example defines (renamed when the graph already uses them). */
+  defs: string[];
+  /** Properties and methods of a type, written as you would use them (".x", "P[i]"). */
+  members: { name: string; doc: string }[];
+  /** For constants: the value. */
+  value?: string;
+}
+
+export interface ApiCategory {
+  name: string;
+  blurb: string;
 }
 
 export type ToWorker =
@@ -102,7 +121,7 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: 'boot'; stage: string }
-  | { type: 'ready'; python: string; manifest: ApiEntry[] }
+  | { type: 'ready'; python: string; manifest: ApiEntry[]; categories: ApiCategory[] }
   | { type: 'boot-error'; error: string }
   | { type: 'busy'; origin: string }
   | { type: 'idle' }

@@ -1,6 +1,6 @@
 import type { GridField } from '@3odesic/protocol';
 import { formatCoord, formatTick, niceStep, ticks } from './grid';
-import { contour } from './marching';
+import { contour, regionMask } from './marching';
 import type { Obj } from './scene';
 import type { Viewport } from './viewport';
 
@@ -337,24 +337,22 @@ function drawRegion(ctx: CanvasRenderingContext2D, vp: Viewport, o: Obj, color: 
   const f = o.data as GridField & { values: Float64Array };
   let cached = regionCache.get(o.data);
   if (!cached || cached.color !== color || cached.fill !== fill) {
-    const canvas = makeCanvas(f.nx, f.ny);
+    // shade a finer image than the grid (about 1.5 screen px per image px), interpolating the
+    // field, so the edge of the shading follows the boundary line
+    const cellPx = Math.abs(vp.sx(f.xmin + (f.xmax - f.xmin) / Math.max(1, f.nx - 1)) - vp.sx(f.xmin));
+    const k = Math.max(1, Math.min(6, Math.round(cellPx / 1.5), Math.floor(Math.sqrt(1.5e6 / (f.nx * f.ny)))));
+    const W = f.nx * k;
+    const H = f.ny * k;
+    const canvas = makeCanvas(W, H);
     const c2 = canvas.getContext('2d') as CanvasRenderingContext2D | null;
     if (!c2) return;
-    const img = c2.createImageData(f.nx, f.ny);
+    const img = c2.createImageData(W, H);
     const [r, g, b] = parseColor(color);
     const alpha = Math.round(255 * Math.min(1, Math.max(0, fill)));
-    for (let j = 0; j < f.ny; j++) {
-      const row = f.ny - 1 - j; // image row 0 is the top (ymax)
-      for (let i = 0; i < f.nx; i++) {
-        if (f.values[j * f.nx + i] > 0.5) {
-          const p = (row * f.nx + i) * 4;
-          img.data[p] = r;
-          img.data[p + 1] = g;
-          img.data[p + 2] = b;
-          img.data[p + 3] = alpha;
-        }
-      }
-    }
+    const mask = regionMask(f, k);
+    const px = new Uint32Array(img.data.buffer);
+    const rgba = new Uint32Array(new Uint8Array([r, g, b, alpha]).buffer)[0];
+    for (let n = 0; n < mask.length; n++) if (mask[n]) px[n] = rgba;
     c2.putImageData(img, 0, 0);
     cached = { color, fill, canvas, boundary: contour(f, 0.5) };
     regionCache.set(o.data, cached);

@@ -814,11 +814,15 @@ class Kernel:
         loop = asyncio.get_event_loop()
         last = loop.time()
         period = 1.0 / lp.fps
+        due = last + period
         while True:
-            await asyncio.sleep(period)
+            # aim for the requested rate: the time a frame took comes off the wait, but always
+            # leave a moment for drags and edits to get in
+            await asyncio.sleep(max(due - loop.time(), min(0.004, period)))
             if self.loops.get(lp.id) is not lp:
                 return
             now = loop.time()
+            due = max(due + period, now)
             if not lp.running:
                 last = now
                 continue
@@ -956,6 +960,7 @@ class Kernel:
             return
         G = self._graph()
         definers = {d for n in names for d in G.definers.get(n, ())}
+        self._refresh_displays(definers, names)
         roots: set[str] = set()
         for d in definers:
             roots |= G.dependents.get(d, set())
@@ -966,6 +971,19 @@ class Kernel:
             return
         order, cyclic = self._toposort(targets, G)
         await self._run_order(order + cyclic, G, origin)
+
+    def _refresh_displays(self, cids: set[str], names: set[str]) -> None:
+        """A cell that shows an object it defines (``A = threo.pointarray(…)``) isn't re-run when
+        the object is dragged or mutated, so show its new value."""
+        for cid in cids:
+            c = self.cells.get(cid)
+            if c is None or c.status != "ok" or c.display_name not in names or not c.result:
+                continue
+            try:
+                c.result["display"] = format_value(self.g.get(c.display_name))
+            except Exception:  # noqa: BLE001
+                continue
+            self._dirty.add(cid)
 
     async def _drag(self, msg: dict) -> None:
         from .geometry import Point, PointArray
@@ -1249,33 +1267,95 @@ def split_source(code: str) -> list[str]:
 
 
 def _plain_signature(obj: Any) -> str:
-    """``(n=1, a=0.0, b=1.0)``: the signature without type annotations, for tooltips."""
+    """``(n=1, a=0.0, b=1.0)``: the signature without type annotations or private parameters."""
     sig = inspect.signature(obj)
-    params = [p.replace(annotation=inspect.Parameter.empty) for p in sig.parameters.values()]
+    params = [p.replace(annotation=inspect.Parameter.empty) for p in sig.parameters.values()
+              if not p.name.startswith("_")]
     return str(sig.replace(parameters=params, return_annotation=inspect.Signature.empty))
 
 
-def api_manifest() -> list[dict]:
-    """Names, signatures and one-line docs of threo's public API (for autocomplete)."""
-    import threo
+def _rst_to_text(doc: str) -> str:
+    """Docstring markup to the light markdown the app shows: ``x`` and :class:`X` become `x`,
+    and ``Example::`` becomes ``Example:`` (the indented block after it stays code)."""
+    doc = re.sub(r":(?:class|func|meth|attr|mod):`~?([^`]+)`", r"`\1`", doc)
+    doc = doc.replace("``", "`")
+    doc = re.sub(r"(\S)::$", r"\1:", doc, flags=re.M)
+    return re.sub(r"^[ \t]*::[ \t]*$\n?", "", doc, flags=re.M).strip()
 
-    out = []
-    for name in sorted(threo.__all__):
-        obj = getattr(threo, name, None)
-        if obj is None:
-            continue
+
+def _own_doc(obj: Any) -> str:
+    if isinstance(obj, np.ufunc) or getattr(obj, "__module__", "").startswith("numpy"):
+        return ""  # numpy's own docs are written for numpy; the reference has a plain summary
+    if inspect.isclass(obj):
+        raw = obj.__dict__.get("__doc__")  # not a base class's
+        return inspect.cleandoc(raw) if raw else ""
+    if inspect.isfunction(obj) or inspect.ismodule(obj) or inspect.isbuiltin(obj) or isinstance(obj, Fn):
+        return inspect.getdoc(obj) or ""
+    return ""
+
+
+def _reference_entry(name: str, obj: Any, category: str) -> dict:
+    from . import _reference as R
+
+    kind = ("module" if inspect.ismodule(obj) else "class" if inspect.isclass(obj)
+            else "function" if callable(obj) else "value")
+    sig = R.SIGNATURES.get(name)
+    if sig is None:
         sig = ""
-        if callable(obj):
+        if kind in ("function", "class"):
             try:
                 sig = _plain_signature(obj)
             except (TypeError, ValueError):
                 sig = "(…)"
-        doc = inspect.getdoc(obj) or ""
-        if isinstance(obj, (int, float, str, list, dict)):
-            doc = f"= {obj!r}"[:80]
-        out.append({"name": name, "signature": sig, "doc": doc.split("\n\n")[0][:400],
-                    "kind": "function" if callable(obj) else "value"})
-    return out
+    paras = [p for p in _rst_to_text(_own_doc(obj)).split("\n\n") if p.strip()]
+    if name in R.SUMMARIES:
+        summary, rest = R.SUMMARIES[name], paras
+    else:
+        summary, rest = (" ".join(paras[0].split()) if paras else ""), paras[1:]
+    example = R.EXAMPLES.get(name, [])
+    defs: set[str] = set()
+    for cell in example:
+        try:
+            defs |= analyze(cell).defs
+        except SyntaxError:
+            pass
+    entry = {"name": name, "signature": sig, "kind": kind, "category": category, "summary": summary,
+             "doc": "\n\n".join(rest), "example": example, "defs": sorted(defs),
+             "members": [{"name": m, "doc": d} for m, d in R.MEMBERS.get(name, [])]}
+    if kind == "value":
+        entry["value"] = _clip_repr(obj)
+    return entry
 
 
-__all__ = ["Kernel", "analyze", "split_source", "api_manifest", "_runtime"]
+def _clip_repr(v: Any) -> str:
+    text = repr(v)
+    return text if len(text) <= 80 else text[:79] + "…"
+
+
+def _reference_object(name: str) -> Any:
+    import threo
+
+    obj: Any = threo
+    for part in name.split("."):
+        obj = getattr(obj, part)
+    return obj
+
+
+def api_reference() -> dict:
+    """Every public name of threo, by category, with signatures, summaries, docs, examples and
+    the properties of its types: the Reference page and autocomplete in 3odesic."""
+    from . import _reference as R
+
+    categories, entries = [], []
+    for category, blurb, names in R.CATEGORIES:
+        categories.append({"name": category, "blurb": blurb})
+        entries += [_reference_entry(n, _reference_object(n), category) for n in names]
+    return {"categories": categories, "entries": entries}
+
+
+def api_manifest() -> list[dict]:
+    """The reference entries alone (see :func:`api_reference`)."""
+    return api_reference()["entries"]
+
+
+__all__ = ["Kernel", "analyze", "split_source", "api_manifest", "api_reference", "_runtime"]

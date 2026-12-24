@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ApiEntry, CellResult, KernelUpdate, Origin } from '../kernel/protocol';
+import type { ApiCategory, ApiEntry, CellResult, KernelUpdate, Origin } from '../kernel/protocol';
 import { cell, moveBlock, newId, type Cell, type CellMeta, type CellType, type GraphDoc } from './doc';
 import { starterDoc } from './examples';
 
@@ -26,6 +26,9 @@ export interface Store {
   results: Record<string, CellResult>;
   kernel: KernelState;
   manifest: ApiEntry[];
+  categories: ApiCategory[];
+  /** The Reference page: open or not, and an entry to show first. */
+  reference: { open: boolean; focus: string | null; nonce: number };
   focus: FocusRequest | null;
   /** Cell whose plots are highlighted (the focused cell, or one clicked on the graph). */
   active: string | null;
@@ -54,7 +57,11 @@ export interface Store {
   redo(): void;
   applyUpdate(u: KernelUpdate): void;
   setKernel(k: Partial<KernelState>): void;
-  setManifest(m: ApiEntry[]): void;
+  setManifest(m: ApiEntry[], categories: ApiCategory[]): void;
+  openReference(name?: string): void;
+  closeReference(): void;
+  /** Append code cells at the end of the graph (replacing a lone empty cell); returns their ids. */
+  addCells(codes: string[]): string[];
 }
 
 let lastSnapshot = 0;
@@ -75,6 +82,8 @@ export const useStore = create<Store>((set, get) => ({
   results: {},
   kernel: { status: 'booting', stage: 'Starting…', busy: false, limited: false, active: 0 },
   manifest: [],
+  categories: [],
+  reference: { open: false, focus: null, nonce: 0 },
   focus: null,
   active: null,
   change: { n: 0, origin: 'load', structural: true },
@@ -223,8 +232,30 @@ export const useStore = create<Store>((set, get) => ({
     set((s) => ({ kernel: { ...s.kernel, ...k } }));
   },
 
-  setManifest(manifest) {
-    set({ manifest });
+  setManifest(manifest, categories) {
+    set({ manifest, categories });
+  },
+
+  openReference(name) {
+    set((s) => ({ reference: { open: true, focus: name ?? null, nonce: s.reference.nonce + 1 } }));
+  },
+
+  closeReference() {
+    set((s) => ({ reference: { ...s.reference, open: false, focus: null } }));
+  },
+
+  addCells(codes) {
+    const s = get();
+    const added = codes.map((code) => cell(code));
+    const only = s.doc.cells.length === 1 ? s.doc.cells[0] : null;
+    const keep = only && only.type === 'code' && !only.code.trim() ? [] : s.doc.cells;
+    set((st) => ({
+      doc: { ...st.doc, cells: [...keep, ...added] },
+      ...snapshot(st, true),
+      ...bump(st, 'typing', true),
+      focus: added.length ? { id: added[0].id, at: 'end', nonce: Math.random() } : st.focus,
+    }));
+    return added.map((c) => c.id);
   },
 }));
 

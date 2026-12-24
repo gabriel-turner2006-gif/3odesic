@@ -7,11 +7,48 @@ Where 3odesic is going, and the product decisions that shape it.
 - **3odesic controls all AI model access.** Every model call goes through a gateway that 3odesic runs. Users never bring, paste or see an API key. The gateway holds the provider keys and handles sign-in, rate limits and metering.
 - **AI credits across providers (later).** People will buy AI credits from 3odesic and spend them on models from many providers through one `threo` API. The gateway is where provider routing, pricing and billing live, so cells never depend on a single provider.
 - **Built for advanced computation and machine learning.** Graphs are expected to do serious numerical work and ML, not only plotting. The browser runtime ships a scientific and ML package set (see [Packages](README.md#packages)), and anything it can't do moves to hosted compute (below).
+- **The canvas never waits on anything slow.** Code-to-visual in a frame is what makes 3odesic worth using, so it holds for ML too. Work that fits in a frame runs live. Anything slower runs off to the side and streams results into the graph as they arrive. While it does, the graph keeps showing the last result, marked as updating, and never blocks.
 
 ## Done
 
 - `threo` package and the 2D web app: reactive cells, draggable points, sliders, loops, folders, function math, equations and inequalities in x and y, offline use, `.py` export.
 - Packages: scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely, scikit-learn, xgboost, lightgbm, scikit-image and pillow are served by 3odesic and load when a cell imports them. The rest of the Pyodide distribution loads from its CDN. Both are cached for offline use after first use.
+- `threo.nn`, live training (layer 1 of the machine-learning plan below), with the "Neural network" example.
+- The Reference page: a searchable dictionary of every `threo` name, with an example for each that can be added to the graph. Editor hovers link to it.
+
+## Machine learning
+
+Three layers, from instant to heavy. Each keeps the rule above: the canvas never waits.
+
+### 1. Live: small networks that train as you watch (done; keep growing)
+
+`threo.nn` is autodiff, layers, losses and optimizers in numpy, with names like PyTorch's. A model is an observable value. Training is a `@threo.loop`, so the graph is an animation of learning rather than a final answer, and it keeps learning while you edit. Drag a point, move a slider or change the data, and the network carries on from its current weights instead of restarting. Optimizer state lives on the parameters, so re-running `opt = threo.nn.Adam(net, lr=lr)` keeps its momentum.
+
+This is where Desmos-style creativity comes in: decision boundaries you reshape by dragging points, function fitting you sculpt, gradient descent on a surface you can see, a network learning a picture, physics with learned forces.
+
+How big it can get. Browser numpy is single-threaded with an unoptimized BLAS, and runs 10–160× slower than a laptop:
+
+| Network (batch) | One training step in the browser | Native (same machine) |
+|---|---|---|
+| 2-32-32-1 (256) | 2 ms (≈480 steps/s) | 0.2 ms |
+| 2-64-64-64-1 (1024) | 48 ms (≈21 steps/s) | 1.4 ms |
+| 784-128-10 (256) | 83 ms (≈12 steps/s) | 0.7 ms |
+| 784-512-256-10 (256) | 560 ms (≈2 steps/s) | 3.6 ms |
+
+So live training means up to roughly 10⁵ parameters and a few thousand samples, which covers every 2D toy problem and small tabular sets. The "Neural network" example (2-12-12-1, 5 Adam steps and a redraw of the decision region each frame) holds 30 frames/s in the browser.
+
+Next for this layer:
+- a faster numeric core (a SIMD/threaded BLAS build, or WebGPU kernels for matmul and activations), which would move the ceiling up by about 10×;
+- more building blocks: small convolutions, embeddings and attention, all plottable (weights, activations, loss curves);
+- `threo.plot` for more model kinds (multi-output regressors, 3D surfaces once 3D lands).
+
+### 2. Pretrained inference in the browser (next)
+
+Run models that were trained elsewhere, in a worker with ONNX Runtime Web and WebGPU, behind something like `threo.model("digits")`. Draw a digit, see the classification. Move a slider through an embedding space. Segment an image you drop in. Inference is fast enough to feel live. Downloads are cached for offline use, like packages.
+
+### 3. Hosted compute for heavy training (later, with credits)
+
+PyTorch, JAX, GPUs, big datasets and long runs go to a job on 3odesic's servers, paid for with credits. A job is a value in the graph: its loss curve, metrics and checkpoints stream in as they are produced, and cells that read them update as they arrive. A finished checkpoint can be pulled back into layer 2 to run live in the browser.
 
 ## Next
 
@@ -24,7 +61,7 @@ Where 3odesic is going, and the product decisions that shape it.
   - agents whose tools are the graph itself: read cells and values, edit or add cells, move sliders, look at the rendered graph. Their edits appear live, can be undone, and need approval at first.
   - Because cells re-run as you type, AI calls must never fire on every keystroke: results are cached by prompt, inputs and model, calls run only when asked for, and each shows its cost.
 - **AI credits and multiple model providers** (see Decisions).
-- **Hosted compute** for work the browser can't do: PyTorch, TensorFlow and JAX, GPUs, more than about 4 GB of memory, several cores. The kernel already talks to the app through messages, so a server-side kernel running the same `kernel.py` can stand in for the in-browser one.
+- **Hosted compute** for work the browser can't do: PyTorch, TensorFlow and JAX, GPUs, more than about 4 GB of memory, several cores (see layer 3 above). The kernel already talks to the app through messages, so a server-side kernel running the same `kernel.py` can stand in for the in-browser one.
 - **Show matplotlib figures in cells** (not wired up yet).
 - **Packages:** an explicit `threo.install("name")` for pure-Python packages from PyPI (never automatic, so a typo can't pull in the wrong package), and a per-graph package list saved in the file so shared graphs load the same versions.
 - More languages on the same scene protocol, tables, sharing and cloud save, an interactive local server for `threo.plot`, and publishing `threo` to PyPI (check the name is free first).

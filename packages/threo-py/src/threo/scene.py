@@ -79,7 +79,15 @@ class Plot(Observable):
         return getattr(src, "_version", 0) if isinstance(src, Observable) else 0
 
     def key(self) -> tuple:
+        """Changes whenever the serialized object would. A cell that re-runs makes a new plot,
+        which is normally re-serialized; a source whose drawing depends only on its own state
+        (a network) is compared by identity and version instead, so re-running a cell that
+        plots it is free (the source is kept in the key, so its id can't be reused)."""
         vp = RT.viewport_version if self.viewport_dependent else 0
+        src = self.source
+        if getattr(src, "_stable_plot", False):
+            style = tuple(sorted((k, repr(v)) for k, v in self._style.items()))
+            return (src, self.kind, style, self.source_version(), vp)
         return (self.serial, self._version, self.source_version(), vp)
 
     def to_protocol(self) -> dict:

@@ -387,3 +387,104 @@ test('scientific and machine-learning packages load on import, and work offline 
   await expect.poll(values, { timeout: 60_000 }).toMatch(/\| 32 \|.*\| 24$/);
   await context.setOffline(false);
 });
+
+test('a neural network keeps training while its points are dragged', async ({ page }) => {
+  await page.goto('/?new');
+  await ready(page);
+  await page.getByTestId('file-menu').click();
+  await page.getByRole('button', { name: 'Neural network', exact: true }).click();
+  const byDef = async (name: string) =>
+    page.evaluate((n) => (Object.values((window as any).__3o.results()) as any[]).find((r) => r.defs.includes(n)), name);
+  const loss = async () => {
+    const text = (await byDef('loss'))?.display?.text as string | undefined;
+    return text === undefined ? NaN : Number(text.replace('×10^', 'e'));
+  };
+  const frame = async () => (Object.values(await page.evaluate(() => (window as any).__3o.results())) as any[]).flatMap((r) => r.loops)[0]?.frame ?? 0;
+  await expect.poll(frame).toBeGreaterThan(10);
+  await expect.poll(async () => (await scene(page)).objects.some((o) => o.kind === 'region')).toBe(true);
+  await expect.poll(loss, { timeout: 20_000 }).toBeLessThan(0.1);
+  const netRuns = (await byDef('net')).runCount;
+
+  // drag an orange point out into the blue ring: the data changes, the same network keeps learning
+  const orange = pointsOf(await scene(page), 18)!;
+  const a0 = (await byDef('A')).display.items[0];
+  const at = await page.evaluate((id) => (window as any).__3o.graph().screenOf(id, 0), orange.id);
+  const box = (await page.getByTestId('graph').boundingBox())!;
+  await page.mouse.move(box.x + at.x, box.y + at.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 15; i++) await page.mouse.move(box.x + at.x + i * 18, box.y + at.y - i * 6);
+  await page.mouse.up();
+  await expect.poll(async () => (await byDef('A')).display.items[0]).not.toBe(a0);
+  const f0 = await frame();
+  await expect.poll(frame).toBeGreaterThan(f0 + 10);
+  expect((await byDef('net')).runCount).toBe(netRuns);
+
+  // reset starts it over from fresh weights (paused, to see the untrained loss)
+  await expect.poll(loss, { timeout: 20_000 }).toBeLessThan(0.3);
+  await page.getByTestId('loop-play').click();
+  await expect.poll(async () => (Object.values(await page.evaluate(() => (window as any).__3o.results())) as any[]).flatMap((r) => r.loops)[0]?.running).toBe(false);
+  await page.getByRole('button', { name: 'reset', exact: true }).click();
+  await expect.poll(loss).toBeGreaterThan(0.3);
+  await page.getByTestId('loop-play').click();
+  await expect.poll(loss, { timeout: 20_000 }).toBeLessThan(0.3);
+  expect((await byDef('net')).runCount).toBe(netRuns);
+});
+
+test('the reference lists every threo name, searches, and adds examples to the graph', async ({ page }) => {
+  await page.goto('./?fresh');
+  await ready(page);
+  const manifest = await page.evaluate(() => (window as any).__3o.store.getState().manifest.length);
+  await page.getByTestId('open-reference').click();
+  const ref = page.getByTestId('reference');
+  await expect(ref).toBeVisible();
+  await expect(ref.getByTestId('ref-entry')).toHaveCount(manifest);
+
+  // search ranks by meaning as well as by name
+  const search = page.getByLabel('Search threo');
+  await expect(search).toBeFocused();
+  await search.fill('standard deviation');
+  await expect(ref.getByTestId('ref-entry').first()).toHaveAttribute('data-name', 'stdev');
+  await search.fill('threo.unirandom');
+  const entry = ref.getByTestId('ref-entry').first();
+  await expect(entry).toHaveAttribute('data-name', 'unirandom');
+
+  // the starter graph already has X and Y, so the example's names are renamed
+  const before = await cellIds(page);
+  await entry.getByTestId('ref-add').click();
+  await expect(ref).toBeHidden();
+  const added = (await cellIds(page)).filter((id) => !before.includes(id));
+  expect(added).toHaveLength(1);
+  const code = await page.evaluate((id) => (window as any).__3o.store.getState().doc.cells.find((c: any) => c.id === id).code, added[0]);
+  expect(code).toContain('X2 = threo.unirandom');
+  expect(code).toContain('threo.plot(X2, Y2)');
+  await expect.poll(async () => (await result(page, added[0]))?.status).toBe('ok');
+
+  // hovering a threo name in a cell links to its entry
+  const at = await page.evaluate((id) => {
+    const line = [...document.querySelectorAll(`[data-cell-id="${id}"] .cm-line`)].find((l) => l.textContent!.includes('unirandom'))!;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const i = n.textContent!.indexOf('unirandom');
+      if (i >= 0) {
+        const r = document.createRange();
+        r.setStart(n, i + 2);
+        r.setEnd(n, i + 4);
+        const b = r.getBoundingClientRect();
+        return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      }
+    }
+    return null;
+  }, added[0]);
+  expect(at).not.toBeNull();
+  await page.mouse.move(at!.x, at!.y);
+  await page.locator('.cm-threoDoc-more').click();
+  await expect(ref).toBeVisible();
+  await expect(ref.locator('#ref-unirandom')).toBeInViewport();
+
+  // Esc clears the search first, then closes
+  await search.fill('circle');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(ref).toBeHidden();
+});

@@ -25,9 +25,17 @@ def _out(v):
 
 
 class Distribution:
+    """A probability distribution, as made by ``normaldist``, ``tdist``, ``binomialdist``,
+    ``poissondist`` and ``uniformdist``. Plot it to draw its density (or bars, if discrete)."""
+
     discrete = False
 
     def pdf(self, x: Any):  # pragma: no cover - abstract
+        """Density at ``x`` (for a discrete distribution, the probability of exactly ``x``)."""
+        raise NotImplementedError
+
+    def random(self, n: int | None = 1, *, seed: int | None = None):  # pragma: no cover - abstract
+        """``n`` random draws (stable until you reroll, like every threo random function)."""
         raise NotImplementedError
 
     def _cdf(self, x: np.ndarray) -> np.ndarray:  # pragma: no cover - abstract

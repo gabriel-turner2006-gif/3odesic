@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CellList } from './cells/CellList';
 import { GraphView } from './graph/GraphView';
 import * as I from './icons';
+import { Reference } from './reference/Reference';
 import { TopBar } from './TopBar';
 import { useStore } from './state/store';
 
@@ -11,6 +12,7 @@ export function App() {
   const [width, setWidth] = useState(() => Number(localStorage.getItem('3o:panel')) || 480);
   const [collapsed, setCollapsed] = useState(false);
   const boot = useStore((s) => s.kernel);
+  const reference = useStore((s) => s.reference.open);
   const drag = useRef<{ x: number; w: number } | null>(null);
 
   useEffect(() => {
@@ -68,6 +70,7 @@ export function App() {
           ) : null}
         </section>
       </main>
+      {reference ? <Reference /> : null}
     </div>
   );
 }
