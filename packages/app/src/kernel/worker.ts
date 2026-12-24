@@ -4,7 +4,7 @@
  * Messages are queued and coalesced (only the newest edit / drag / viewport matters), then
  * handed to the kernel one at a time.
  */
-import type { FromWorker, KernelMsg, ToWorker } from './protocol';
+import type { FromWorker, KernelMsg, SyncCell, ToWorker } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -16,6 +16,7 @@ interface PyProxy {
 }
 interface Pyodide {
   loadPackage(names: string[] | string): Promise<unknown>;
+  loadPackagesFromImports(code: string, opts?: { messageCallback?: (m: string) => void; errorCallback?: (m: string) => void }): Promise<unknown>;
   runPython(code: string): unknown;
   runPythonAsync(code: string): Promise<unknown>;
   toPy(v: unknown): PyProxy;
@@ -71,7 +72,7 @@ async function boot(files: Record<string, string>, buf: SharedArrayBuffer | null
 import sys
 sys.path.insert(0, ${JSON.stringify(root)})
 import threo
-from threo.kernel import Kernel, api_manifest
+from threo.kernel import Kernel, api_manifest, preimport as _3o_preimport
 import json as _json
 _3o_kernel = Kernel(emit=_3o_emit, seed=${Math.floor(seed)}, on_cell_start=_3o_cell_start)
 `);
@@ -133,6 +134,7 @@ async function pump() {
     while (queue.length) {
       const m = queue.shift()!;
       if (interrupt) interrupt[0] = 0;
+      if (m.type === 'sync') await preparePackages(m.cells);
       const origin = 'origin' in m ? m.origin : m.type === 'drag' ? 'drag' : m.type === 'widget' ? 'widget' : m.type;
       post({ type: 'busy', origin });
       const pyMsg = py.toPy(m);
@@ -147,6 +149,49 @@ async function pump() {
     }
   } finally {
     pumping = false;
+  }
+}
+
+/** Cell code whose imports are loaded, by cell id. */
+const prepared = new Map<string, string>();
+
+/**
+ * Before cells run: load the Python packages that new or edited cells import (scipy,
+ * scikit-learn, … from 3odesic, anything else in the Pyodide distribution from its CDN), then
+ * import them once. Neither counts against the time limit for runs started by typing, and the
+ * top bar says what is loading.
+ */
+async function preparePackages(cells: SyncCell[]) {
+  if (!py) return;
+  const fresh = cells.filter((c) => c.kind === 'code' && prepared.get(c.id) !== c.code);
+  let shown = false;
+  const show = (text: string) => {
+    shown = true;
+    post({ type: 'packages', text });
+  };
+  const preimport = py.globals.get('_3o_preimport');
+  try {
+    for (const c of fresh) {
+      prepared.set(c.id, c.code);
+      if (!/\bimport\b/.test(c.code)) continue;
+      let failed = false;
+      await py.loadPackagesFromImports(c.code, {
+        messageCallback: (msg) => {
+          if (msg.startsWith('Loading ')) show(msg + '…');
+        },
+        errorCallback: (msg) => {
+          failed = true;
+          post({ type: 'log', text: msg });
+        },
+      });
+      if (failed) prepared.delete(c.id); // try again on the next change (e.g. back online)
+      preimport(c.code, (name: string) => show(`Importing ${name}…`));
+    }
+  } catch (err) {
+    post({ type: 'log', text: `loading packages: ${String((err as Error)?.message || err)}` });
+  } finally {
+    preimport.destroy();
+    if (shown) post({ type: 'packages', text: null });
   }
 }
 

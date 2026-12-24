@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 
@@ -73,6 +73,13 @@ function serviceWorker(): Plugin {
         }
       };
       visit(root);
+      // Python packages beyond the boot set are cached on first use, not on install.
+      const bootList = join(root, 'pyodide', '.boot.json');
+      if (existsSync(bootList)) {
+        const boot = new Set((JSON.parse(readFileSync(bootList, 'utf8')) as string[]).map((f) => join(root, 'pyodide', f)));
+        const pyDir = join(root, 'pyodide') + sep;
+        for (let i = files.length - 1; i >= 0; i--) if (files[i].startsWith(pyDir) && !boot.has(files[i])) files.splice(i, 1);
+      }
       const h = createHash('sha256');
       const urls = files.map((p) => {
         h.update(p);

@@ -46,6 +46,13 @@ function KernelStatus() {
       </span>
     );
   }
+  if (k.loading) {
+    return (
+      <span className="status busy" data-testid="kernel-status">
+        <span className="spinner" /> {k.loading}
+      </span>
+    );
+  }
   const running = k.busy || k.active > 0;
   return (
     <span className="status-group">

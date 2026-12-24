@@ -32,6 +32,7 @@ export class Bridge {
         onBootError: (error) => useStore.getState().setKernel({ status: 'error', error }),
         onUpdate: (u) => this.onUpdate(u),
         onBusy: (busy, limited) => useStore.getState().setKernel({ busy, limited }),
+        onPackages: (text) => useStore.getState().setKernel({ loading: text ?? undefined }),
         onRestart: (hung) => {
           if (hung) this.timeouts.push(hung);
           this.graph?.applyOps([{ op: 'clear' }]);

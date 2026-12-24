@@ -11,6 +11,8 @@ export interface KernelState {
   busy: boolean;
   limited: boolean;
   active: number;
+  /** Python packages loading before a run, e.g. "Loading scikit-learn, scipy…". */
+  loading?: string;
 }
 
 interface FocusRequest {

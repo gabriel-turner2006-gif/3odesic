@@ -106,6 +106,8 @@ export type FromWorker =
   | { type: 'boot-error'; error: string }
   | { type: 'busy'; origin: string }
   | { type: 'idle' }
+  /** Python packages being loaded or imported before a run (null when done). */
+  | { type: 'packages'; text: string | null }
   | { type: 'cell-start'; id: string }
   | { type: 'update'; update: KernelUpdate }
   | { type: 'reply'; id: number; value?: string; error?: string }

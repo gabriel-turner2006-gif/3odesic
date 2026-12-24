@@ -509,3 +509,21 @@ def test_top_level_functions_combine_like_math():
         h.k.close()
 
     run(go())
+
+
+def test_imports_are_found_and_loaded_ahead_of_running():
+    from threo.kernel import imported_modules, preimport
+
+    code = (
+        "import json, xml.dom\nfrom fractions import Fraction\nfrom os import path as p\n"
+        "def f():\n    import zipfile\n"
+    )
+    assert imported_modules(code) == ["json", "xml.dom", "fractions", "fractions.Fraction", "os", "os.path", "zipfile"]
+    assert imported_modules("import (") == [] and imported_modules("from . import x") == []
+    import sys
+
+    sys.modules.pop("zipfile", None)
+    seen: list[str] = []
+    assert "zipfile" in preimport(code, seen.append) and "zipfile" in sys.modules
+    assert "fractions.Fraction" not in seen  # a class, not a module: not announced or imported
+    assert preimport("import no_such_module_3o") == []  # the cell reports it when it runs
