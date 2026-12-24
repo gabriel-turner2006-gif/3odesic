@@ -1,7 +1,7 @@
 import { cell, newSeed, type GraphDoc } from './doc';
 
-function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cells']): GraphDoc {
-  return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true }, cells };
+function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cells'], settings: Partial<GraphDoc['settings']> = {}): GraphDoc {
+  return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true, polar: false, ...settings }, cells };
 }
 
 export function starterDoc(): GraphDoc {
@@ -84,6 +84,23 @@ function neuralNetwork(): GraphDoc {
   ]);
 }
 
+function polar(): GraphDoc {
+  return doc(
+    'Polar',
+    [-6, 6, -4.5, 4.5],
+    [
+      cell('Polar coordinates. A function of `theta` is a polar curve r = f(θ), and a function of `r` and `theta` is an equation or a shaded region. Move k to change the rose, and drag the point around its circle. The ⚙ menu switches back to a square grid.', 'note'),
+      cell('k = 3', 'code', { meta: { slider: { min: 1, max: 8, step: 1 } } }),
+      cell('threo.plot(lambda theta: 2 * threo.cos(k * theta), color="blue")  # a rose: k petals, or 2k when k is even'),
+      cell('threo.plot(lambda r, theta: r < 1 + threo.cos(theta), color="orange")  # inside a cardioid'),
+      cell('threo.plot(threo.polar(lambda theta: theta / 4, theta=(0, 6 * threo.pi)), color="purple")  # three turns'),
+      cell('P = threo.polarpoint(4, threo.pi / 4)\nthreo.plot(P, drag="theta", color="green", size=11)'),
+      cell('angle = P.theta  # follows the point as you drag it'),
+    ],
+    { polar: true },
+  );
+}
+
 export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
   { name: 'Random points', make: starterDoc },
   { name: 'Sliders & functions', make: sliders },
@@ -91,5 +108,6 @@ export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
   { name: 'Geometry', make: geometry },
   { name: 'Animation', make: animation },
   { name: 'k-means', make: kmeans },
+  { name: 'Polar', make: polar },
   { name: 'Neural network', make: neuralNetwork },
 ];

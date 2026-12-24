@@ -1009,6 +1009,8 @@ class Kernel:
             y = float(oy)
         elif mode == "y":
             x = float(ox)
+        else:
+            x, y = _constrain_polar(mode, float(ox), float(oy), x, y)
         if isinstance(src, PointArray):
             src[idx] = (x, y)
         else:
@@ -1339,6 +1341,19 @@ def _reference_object(name: str) -> Any:
     for part in name.split("."):
         obj = getattr(obj, part)
     return obj
+
+
+def _constrain_polar(mode: str | None, ox: float, oy: float, x: float, y: float) -> tuple[float, float]:
+    """A drag of the point (ox, oy) to (x, y), kept on its line through the origin (``"r"``) or
+    on its circle about the origin (``"theta"``)."""
+    n = math.hypot(ox, oy)
+    if mode == "r" and n > 0:
+        t = (x * ox + y * oy) / n
+        return t * ox / n, t * oy / n
+    if mode == "theta":
+        m = math.hypot(x, y)
+        return (x * n / m, y * n / m) if m > 0 else (ox, oy)
+    return x, y
 
 
 def api_reference() -> dict:

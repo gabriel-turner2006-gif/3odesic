@@ -202,6 +202,10 @@ export function TopBar() {
                 <input type="checkbox" checked={settings.axes} onChange={(e) => useStore.getState().setSettings({ axes: e.target.checked })} />
                 Axes
               </label>
+              <label className={settings.grid ? '' : 'off'}>
+                <input type="checkbox" checked={settings.polar} disabled={!settings.grid} onChange={(e) => useStore.getState().setSettings({ polar: e.target.checked })} data-testid="polar-grid" />
+                Polar grid
+              </label>
             </>
           )}
         </Popover>

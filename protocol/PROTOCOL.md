@@ -36,7 +36,8 @@ A *grid field* is `{xmin, xmax, ymin, ymax, nx, ny, values}` with `values` row-m
 
 Style keys: `color`, `opacity`, `size` (point diameter px), `width` (line px), `line`
 (`solid`/`dashed`/`dotted`), `fill`, `label` (`"coords"` shows coordinates), `hidden`, `drag`
-(`xy`/`x`/`y`).
+(`xy`/`x`/`y`, or `r` to keep the point on its ray from the origin and `theta` on its circle
+about the origin).
 
 ## Ops (live updates)
 
@@ -45,7 +46,8 @@ A live binding sends batches of ops:
 * `{"op": "upsert", "obj": …}` adds or replaces an object by id (the draw position is kept on replace)
 * `{"op": "remove", "id": …}`
 * `{"op": "clear"}`
-* `{"op": "settings", "settings": {"viewport": [xmin, xmax, ymin, ymax], "grid": true, "axes": true}}`
+* `{"op": "settings", "settings": {"viewport": [xmin, xmax, ymin, ymax], "grid": true, "axes": true, "polar": false}}`
+  (`polar` draws circles about the origin and rays every π/12 instead of a square grid)
 
 The renderer reports back viewport changes (so `fn`, `implicit` and `region` can be resampled),
 drags (`id`, point `index`, new `x`, `y`) and clicks.

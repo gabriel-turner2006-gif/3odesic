@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from . import _polar as PO
 from . import _sampling as S
 from ._runtime import RT, Viewport, in_kernel
 from ._util import is_number
@@ -37,11 +38,32 @@ class Curve(Plottable):
 
 
 class Polar(Plottable):
-    def __init__(self, r: Callable, theta: tuple[float, float] = (0, 2 * math.pi), samples: int = 2000):
-        self.r, self.theta, self.samples = r, (float(theta[0]), float(theta[1])), int(samples)
+    def __init__(self, r: Callable, theta: tuple[float, float] = (0, 2 * math.pi), samples: int | None = None):
+        self.r, self.theta = r, PO.check_range(theta)
+        self.samples = None if samples is None else int(samples)
 
     def __repr__(self):
         return "polar(r(θ))"
+
+
+class PolarEquation(Plottable):
+    """The points whose polar coordinates satisfy an equation in r and θ."""
+
+    def __init__(self, f: Callable, theta: tuple[float, float] = (0, 2 * math.pi)):
+        self.f, self.theta = S.equation_field(f), PO.check_range(theta)
+
+    def __repr__(self):
+        return "polar equation in r and θ"
+
+
+class PolarRegion(Plottable):
+    """The points whose polar coordinates (r ≥ 0) satisfy an inequality in r and θ."""
+
+    def __init__(self, pred: Callable, theta: tuple[float, float] = (0, 2 * math.pi)):
+        self.pred, self.theta = pred, PO.check_range(theta)
+
+    def __repr__(self):
+        return "polar region"
 
 
 class XFunc(Plottable):
@@ -106,9 +128,58 @@ def curve(fx: Callable, fy: Callable, t: tuple[float, float] = (0, 1), samples: 
     return Curve(fx, fy, t, samples)
 
 
-def polar(r: Callable, theta: tuple[float, float] = (0, 2 * math.pi), samples: int = 2000) -> Polar:
-    """Polar curve ``r = r(θ)``."""
+def polar(r: Callable, theta: tuple[float, float] = (0, 2 * math.pi),
+          samples: int | None = None) -> Polar | PolarEquation | PolarRegion:
+    """A polar curve ``r = f(θ)`` for θ in ``theta`` (one turn unless you give another range, so
+    ``polar(lambda th: th, theta=(0, 6*threo.pi))`` is a spiral with three turns).
+
+    Given a function of r and θ instead, it draws the equation (``lambda r, th: r**2 == 4*cos(2*th)``),
+    the curve where an expression is 0, or shades the region of an inequality
+    (``lambda r, th: r < 1 + cos(th)``). ``plot`` does this by itself for a function whose
+    arguments are named ``theta`` (or ``θ``, ``th``), or ``r`` and ``theta``. Curves and equations
+    allow negative r, like a textbook (r = cos 2θ has four petals); regions use r ≥ 0.
+
+    ``samples`` fixes the number of points on a curve; by default it follows the zoom.
+    """
+    form = _polar_form(r)
+    if form is None and callable(r) and _two_variables(r):
+        form = "r_theta"
+    if form in ("r_theta", "theta_r"):
+        return _polar_2d(r, form, theta)
     return Polar(r, theta, samples)
+
+
+def _polar_2d(f: Callable, form: str, theta: tuple[float, float]) -> PolarEquation | PolarRegion:
+    g = f if form == "r_theta" else (lambda r, th: f(th, r))
+    if S.xy_kind(g) == "inequality":
+        return PolarRegion(g, theta)
+    return PolarEquation(g, theta)
+
+
+_THETA = ("theta", "θ", "th")
+
+
+def _polar_form(f: Any) -> str | None:
+    """How a function's argument names say it is polar: ``"theta"`` for f(θ) (a polar curve),
+    ``"r_theta"`` / ``"theta_r"`` for a function of r and θ, otherwise None."""
+    if not callable(f):
+        return None
+    try:
+        params = inspect.signature(f).parameters.values()
+    except (TypeError, ValueError):
+        return None
+    kinds = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    if any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in params):
+        return None
+    names = [p.name for p in params if p.kind in kinds and p.default is inspect.Parameter.empty]
+    if len(names) == 1 and names[0] in _THETA:
+        return "theta"
+    if len(names) == 2:
+        if names[0] == "r" and names[1] in (*_THETA, "t"):
+            return "r_theta"
+        if names[1] == "r" and names[0] in (*_THETA, "t"):
+            return "theta_r"
+    return None
 
 
 def xfunc(g: Callable) -> XFunc:
@@ -154,9 +225,14 @@ def plot(*objs: Any, color: str | None = None, size: float | None = None, opacit
     ``implicit``, ``inequality``, ``label``, ``histogram``, distributions and regression fits.
     ``plot(X, Y)`` plots two coordinate lists as points.
 
+    Functions whose arguments are named ``theta`` (or ``θ``, ``th``) are polar: ``lambda theta: 1 +
+    cos(theta)`` is the curve r = 1 + cos θ, and ``lambda r, theta: r < 2`` shades a disc (see
+    ``polar``).
+
     Style: ``color``, ``size`` (point diameter, px), ``width`` (line width, px), ``line``
     ("solid", "dashed", "dotted"), ``opacity``, ``fill`` (fill opacity), ``label`` (text, or
-    True to show coordinates), ``drag`` ("xy", "x", "y" or False), ``hidden``.
+    True to show coordinates), ``drag`` ("xy", "x", "y", "r" along the ray from the origin,
+    "theta" around the circle about the origin, or False), ``hidden``.
     ``connect=True`` joins a list of points with a line, in order (it grows as the list does).
     """
     if not objs:
@@ -197,6 +273,10 @@ def _make(source, kind, color, size, opacity, width, line, fill, label, drag, hi
         drag = "xy"
     if drag is False:
         drag = None
+    if drag == "θ":
+        drag = "theta"
+    if drag not in (None, "auto", "xy", "x", "y", "r", "theta"):
+        raise ValueError(f'drag must be "xy", "x", "y", "r", "theta" or False, not {drag!r}')
     style = {
         "color": resolve(color, RT.next_color_index()),
         "size": size,
@@ -209,6 +289,8 @@ def _make(source, kind, color, size, opacity, width, line, fill, label, drag, hi
         "hidden": True if hidden else None,
     }
     ser, vdep = _SERIALIZERS[kind]
+    if isinstance(source, (Polar, PolarEquation)):
+        vdep = True  # sampled for the angles in view, at the current zoom
     h = Plot(source, kind, style, ser, viewport_dependent=vdep)
     RT.scene.add(h)
     _note_local_plot()
@@ -230,8 +312,10 @@ def _classify(obj: Any) -> tuple[str, Any, str | None]:
         return "polygon", obj, None
     if isinstance(obj, Circle):
         return "circle", obj, None
-    if isinstance(obj, (Curve, Polar)):
+    if isinstance(obj, (Curve, Polar, PolarEquation)):
         return "polyline", obj, None
+    if isinstance(obj, PolarRegion):
+        return "region", obj, None
     if isinstance(obj, XFunc):
         return "fn", obj, None
     if isinstance(obj, Implicit):
@@ -250,6 +334,11 @@ def _classify(obj: Any) -> tuple[str, Any, str | None]:
         return "region", obj, None
     if isinstance(obj, Module):
         return _classify_model(obj)
+    form = _polar_form(obj)
+    if form == "theta":
+        return "polyline", Polar(obj), None
+    if form is not None:
+        return _classify(_polar_2d(obj, form, (0, 2 * math.pi)))
     if callable(obj) and _two_variables(obj):
         # like Desmos: an equation or expression in x and y is a curve, an inequality a region
         if S.xy_kind(obj) == "inequality":
@@ -384,10 +473,10 @@ def _ser_polyline(h: Plot) -> dict:
         ts = np.linspace(src.t[0], src.t[1], src.samples)
         xs = S.eval_vectorized(src.fx, ts, h.errors)
         ys = S.eval_vectorized(src.fy, ts, h.errors)
+    elif isinstance(src, PolarEquation):
+        xs, ys = PO.contour(src.f, src.theta, h.errors)
     else:
-        th = np.linspace(src.theta[0], src.theta[1], src.samples)
-        r = S.eval_vectorized(src.r, th, h.errors)
-        xs, ys = r * np.cos(th), r * np.sin(th)
+        xs, ys = PO.sample_curve(src.r, src.theta, src.samples, h.errors)
     return {"xs": xs, "ys": ys, "closed": False}
 
 
@@ -429,6 +518,8 @@ def _ser_region(h: Plot) -> dict:
         # a coarser grid keeps a training network at full frame rate; the field is smooth, so
         # the traced boundary stays sharp
         return S.sample_region(_model_field(h.source), 8.0, h.errors)
+    if isinstance(h.source, PolarRegion):
+        return S.sample_region(PO.region_field(h.source.pred, h.source.theta, h.errors), 4.0, h.errors)
     return S.sample_region(h.source.pred, 4.0, h.errors)
 
 
@@ -480,10 +571,12 @@ def viewport(xmin: float | None = None, xmax: float | None = None, ymin: float |
     return Viewport(*vp)
 
 
-def grid(show: bool = True, axes: bool = True) -> None:
-    """Show or hide the grid lines and axes."""
+def grid(show: bool = True, axes: bool = True, polar: bool = False) -> None:
+    """Show or hide the grid lines and axes. ``polar=True`` draws a polar grid: circles about
+    the origin and rays every π/12, with the angles labelled."""
     RT.set_setting("grid", bool(show))
     RT.set_setting("axes", bool(axes))
+    RT.set_setting("polar", bool(polar))
 
 
 def clear() -> None:

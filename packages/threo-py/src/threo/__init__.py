@@ -37,6 +37,7 @@ from .geometry import (
     nearest,
     point,
     pointarray,
+    polarpoint,
     polygon,
     ray,
     reflect,
@@ -166,7 +167,7 @@ __all__ = [
     "arcsec", "arccsc", "arccot", "sinh", "cosh", "tanh", "arcsinh", "arccosh", "arctanh",
     "pi", "e", "tau", "inf",
     # geometry
-    "point", "pointarray", "vector", "segment", "line", "ray", "polygon", "circle", "distance",
+    "point", "pointarray", "polarpoint", "vector", "segment", "line", "ray", "polygon", "circle", "distance",
     "midpoint", "nearest", "angle", "translate", "rotate", "dilate", "reflect",
     "Point", "PointArray", "Segment", "Line", "Ray", "Vector", "Polygon", "Circle",
     # plotting

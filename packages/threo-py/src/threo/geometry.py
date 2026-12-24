@@ -56,6 +56,27 @@ class Point(Observable):
     def y(self, v: float) -> None:
         self._set(self.x, float(v))
 
+    # -- polar coordinates -----------------------------------------------------------------
+    @property
+    def r(self) -> float:
+        """Distance from the origin. Setting it keeps the angle."""
+        return math.hypot(self.x, self.y)
+
+    @r.setter
+    def r(self, v: float) -> None:
+        th = self.theta
+        self._set(float(v) * math.cos(th), float(v) * math.sin(th))
+
+    @property
+    def theta(self) -> float:
+        """Angle from the positive x-axis, in radians (−π to π). Setting it keeps the distance."""
+        return math.atan2(self.y, self.x)
+
+    @theta.setter
+    def theta(self, v: float) -> None:
+        r = self.r
+        self._set(r * math.cos(float(v)), r * math.sin(float(v)))
+
     def _set(self, x: float, y: float) -> None:
         if self._parent is not None:
             self._parent._data[self._index] = (x, y)
@@ -150,6 +171,20 @@ def point(x: Any, y: float | None = None) -> Point:
     return Point(float(x), float(y))
 
 
+def polarpoint(r: Any, theta: Any) -> Point | PointArray:
+    """The point at distance ``r`` from the origin and angle ``theta`` (radians, counter-clockwise
+    from the positive x-axis). Lists of ``r`` and ``theta`` give a list of points.
+
+    ``plot(P, drag="theta")`` lets the point be dragged around its circle, and ``drag="r"`` along
+    its ray. ``P.r`` and ``P.theta`` read its polar coordinates back."""
+    rr, tt = np.asarray(r, dtype=float), np.asarray(theta, dtype=float)
+    if rr.ndim == 0 and tt.ndim == 0:
+        return Point(float(rr) * math.cos(float(tt)), float(rr) * math.sin(float(tt)))
+    rr, tt = np.broadcast_arrays(rr, tt)
+    rr, tt = rr.ravel(), tt.ravel()
+    return PointArray(np.column_stack([rr * np.cos(tt), rr * np.sin(tt)]))
+
+
 # --------------------------------------------------------------------------------------------
 # PointArray
 
@@ -237,6 +272,31 @@ class PointArray(Observable):
     @y.setter
     def y(self, values: Any) -> None:
         self._data[:, 1] = np.broadcast_to(np.asarray(values, dtype=float), (len(self),))
+        self._changed()
+
+    @property
+    def r(self) -> np.ndarray:
+        """Each point's distance from the origin. Assigning keeps the angles."""
+        return np.hypot(self._data[:, 0], self._data[:, 1])
+
+    @r.setter
+    def r(self, values: Any) -> None:
+        r = np.broadcast_to(np.asarray(values, dtype=float), (len(self),))
+        th = self.theta
+        self._data = np.column_stack([r * np.cos(th), r * np.sin(th)])
+        self._changed()
+
+    @property
+    def theta(self) -> np.ndarray:
+        """Each point's angle from the positive x-axis, in radians (−π to π). Assigning keeps
+        the distances."""
+        return np.arctan2(self._data[:, 1], self._data[:, 0])
+
+    @theta.setter
+    def theta(self, values: Any) -> None:
+        th = np.broadcast_to(np.asarray(values, dtype=float), (len(self),))
+        r = self.r
+        self._data = np.column_stack([r * np.cos(th), r * np.sin(th)])
         self._changed()
 
     # -- mutation --------------------------------------------------------------------------

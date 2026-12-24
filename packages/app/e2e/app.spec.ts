@@ -488,3 +488,46 @@ test('the reference lists every threo name, searches, and adds examples to the g
   await page.keyboard.press('Escape');
   await expect(ref).toBeHidden();
 });
+
+test('polar curves, equations and regions draw on a polar grid, and a point drags around its circle', async ({ page }) => {
+  await page.goto('/?new');
+  await ready(page);
+  await page.getByTestId('file-menu').click();
+  await page.getByRole('button', { name: 'Polar', exact: true }).click();
+  await expect.poll(async () => (await scene(page)).objects.map((o) => o.kind).sort().join(' ')).toBe('points polyline polyline region');
+  await page.getByTitle('Graph settings').click();
+  await expect(page.getByTestId('polar-grid')).toBeChecked();
+  await page.keyboard.press('Escape');
+
+  // an equation in r and θ, typed in a new cell
+  await page.evaluate(() => (window as any).__3o.store.getState().addCells(['threo.plot(lambda r, theta: r**2 == 4 * threo.cos(2 * theta))']));
+  await expect.poll(async () => (await scene(page)).objects.filter((o) => o.kind === 'polyline').length).toBe(3);
+
+  // drag the point: it stays on its circle (r = 4) and its angle cell follows
+  const byDef = async (name: string) =>
+    page.evaluate((n) => (Object.values((window as any).__3o.results()) as any[]).find((r) => r.defs.includes(n)), name);
+  const angle0 = (await byDef('angle')).display.text;
+  const pt = (await scene(page)).objects.find((o) => o.kind === 'points')!;
+  const at = await page.evaluate((id) => (window as any).__3o.graph().screenOf(id, 0), pt.id);
+  const box = (await page.getByTestId('graph').boundingBox())!;
+  await page.mouse.move(box.x + at.x, box.y + at.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 12; i++) await page.mouse.move(box.x + at.x - i * 20, box.y + at.y + i * 3);
+  await page.mouse.up();
+  await expect.poll(async () => (await byDef('angle')).display.text).not.toBe(angle0);
+  const r = await page.evaluate(() => {
+    const k = (window as any).__3o;
+    const o = k.scene().objects.find((q: any) => q.kind === 'points');
+    const s = k.graph().screenOf(o.id, 0);
+    const v = k.graph().getViewport();
+    const x = v.xmin + (s.x / v.width) * (v.xmax - v.xmin);
+    const y = v.ymax - (s.y / v.height) * (v.ymax - v.ymin);
+    return Math.hypot(x, y);
+  });
+  expect(r).toBeCloseTo(4, 2);
+
+  // the ⚙ menu switches back to a square grid
+  await page.getByTitle('Graph settings').click();
+  await page.getByTestId('polar-grid').uncheck();
+  expect(await page.evaluate(() => (window as any).__3o.store.getState().doc.settings.polar)).toBe(false);
+});

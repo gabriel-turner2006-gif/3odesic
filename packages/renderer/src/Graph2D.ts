@@ -1,6 +1,7 @@
 import type { SceneOp, SceneSnapshot } from '@3odesic/protocol';
 import { drawGrid, drawObject, drawSelection } from './draw';
 import { hitPoint } from './hit';
+import { constrainDrag } from './polar';
 import { SceneStore, type Obj } from './scene';
 import { injectStyles } from './styles';
 import { Viewport, type ViewState } from './viewport';
@@ -71,6 +72,9 @@ export class Graph2D {
   private pendingDrag: DragEvent | null = null;
   private showGrid = true;
   private showAxes = true;
+  private showPolar = false;
+  /** The line a point dragged with drag="r" moves along, kept for when it passes the origin. */
+  private dragDir: { id: string; index: number; dir: [number, number] } | null = null;
   private dpr = 1;
 
   constructor(container: HTMLElement, opts: GraphOptions = {}) {
@@ -131,8 +135,8 @@ export class Graph2D {
     if (emit) this.emitViewport();
   }
 
-  /** Show or hide the grid lines and the axes. */
-  setDisplay(d: { grid?: boolean; axes?: boolean }): void {
+  /** Show or hide the grid lines and the axes, and choose a square or polar grid. */
+  setDisplay(d: { grid?: boolean; axes?: boolean; polar?: boolean }): void {
     this.applySettings(d, false);
     this.render();
   }
@@ -200,7 +204,7 @@ export class Graph2D {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, vp.width, vp.height);
-    drawGrid(ctx, vp, this.showGrid, this.showAxes);
+    drawGrid(ctx, vp, this.showGrid, this.showAxes, this.showPolar);
     const hidden = this.overrides.hidden;
     const colors = this.overrides.colors;
     for (const o of this.scene.sorted()) {
@@ -242,9 +246,10 @@ export class Graph2D {
     this.canvas.height = Math.round(h * this.dpr);
   }
 
-  private applySettings(s: { viewport?: [number, number, number, number]; grid?: boolean; axes?: boolean }, moveView: boolean): void {
+  private applySettings(s: { viewport?: [number, number, number, number]; grid?: boolean; axes?: boolean; polar?: boolean }, moveView: boolean): void {
     if (s.grid !== undefined) this.showGrid = s.grid;
     if (s.axes !== undefined) this.showAxes = s.axes;
+    if (s.polar !== undefined) this.showPolar = s.polar;
     if (s.viewport && moveView) {
       const [a, b, c, d] = s.viewport;
       this.vp.fit(a, b, c, d);
@@ -433,8 +438,12 @@ export class Graph2D {
     const ys = o.data.ys as Float64Array;
     if (index >= xs.length) return;
     const mode = o.style.drag;
-    if (mode === 'y') x = xs[index];
-    if (mode === 'x') y = ys[index];
+    const ox = xs[index];
+    const oy = ys[index];
+    const same = this.dragDir && this.dragDir.id === id && this.dragDir.index === index;
+    const n = Math.hypot(ox, oy);
+    if (mode === 'r' && n > 0) this.dragDir = { id, index, dir: [ox / n, oy / n] };
+    [x, y] = constrainDrag(mode, ox, oy, x, y, same ? this.dragDir!.dir : null);
     xs[index] = x;
     ys[index] = y;
     this.selection = { id, index };

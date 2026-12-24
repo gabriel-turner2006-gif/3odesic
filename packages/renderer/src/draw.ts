@@ -1,6 +1,7 @@
 import type { GridField } from '@3odesic/protocol';
 import { formatCoord, formatTick, niceStep, ticks } from './grid';
 import { contour, regionMask } from './marching';
+import { clipSegment, piFraction, radialRange, rayExit, visibleAngles, type Rect } from './polar';
 import type { Obj } from './scene';
 import type { Viewport } from './viewport';
 
@@ -26,12 +27,19 @@ function dash(ctx: CanvasRenderingContext2D, line: string | undefined, width: nu
 // ------------------------------------------------------------------------------------------
 // grid
 
-export function drawGrid(ctx: CanvasRenderingContext2D, vp: Viewport, showGrid: boolean, showAxes: boolean): void {
+const MINOR = 'rgba(0,0,0,0.055)';
+const MAJOR = 'rgba(0,0,0,0.16)';
+/** Rays of the polar grid: every π/12, the even ones (every π/6) major and labelled. */
+const RAYS = 24;
+
+export function drawGrid(ctx: CanvasRenderingContext2D, vp: Viewport, showGrid: boolean, showAxes: boolean, polar = false): void {
   const { major, minor } = niceStep(vp.scale);
   const { width: W, height: H } = vp;
-  if (showGrid) {
+  if (showGrid && polar) {
+    drawPolarGrid(ctx, vp, major, minor);
+  } else if (showGrid) {
     ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(0,0,0,0.055)';
+    ctx.strokeStyle = MINOR;
     ctx.beginPath();
     for (const x of ticks(vp.xmin, vp.xmax, minor)) {
       const sx = Math.round(vp.sx(x)) + 0.5;
@@ -44,7 +52,7 @@ export function drawGrid(ctx: CanvasRenderingContext2D, vp: Viewport, showGrid: 
       ctx.lineTo(W, sy);
     }
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(0,0,0,0.16)';
+    ctx.strokeStyle = MAJOR;
     ctx.beginPath();
     for (const x of ticks(vp.xmin, vp.xmax, major)) {
       const sx = Math.round(vp.sx(x)) + 0.5;
@@ -58,7 +66,99 @@ export function drawGrid(ctx: CanvasRenderingContext2D, vp: Viewport, showGrid: 
     }
     ctx.stroke();
   }
-  if (!showAxes) return;
+  if (showAxes) drawAxes(ctx, vp, major);
+  if (showGrid && polar) drawAngleLabels(ctx, vp);
+}
+
+function rectOf(vp: Viewport): Rect {
+  return { xmin: vp.xmin, xmax: vp.xmax, ymin: vp.ymin, ymax: vp.ymax };
+}
+
+/** Circles about the origin at the square grid's spacing, and rays every π/12. */
+function drawPolarGrid(ctx: CanvasRenderingContext2D, vp: Viewport, major: number, minor: number): void {
+  const rect = rectOf(vp);
+  const { near, far } = radialRange(rect);
+  const win = visibleAngles(rect);
+  ctx.lineWidth = 1;
+  for (const [step, isMajor] of [
+    [minor, false],
+    [major, true],
+  ] as const) {
+    const k0 = Math.max(1, Math.ceil(near / step));
+    const k1 = Math.floor(far / step);
+    if (k1 - k0 > 1500) continue;
+    ctx.strokeStyle = isMajor ? MAJOR : MINOR;
+    ctx.beginPath();
+    for (let k = k0; k <= k1; k++) {
+      const r = k * step;
+      if (!isMajor && Math.abs(r / major - Math.round(r / major)) < 1e-9) continue;
+      circlePath(ctx, vp, r, win);
+    }
+    ctx.stroke();
+  }
+  for (const isMajor of [false, true]) {
+    ctx.strokeStyle = isMajor ? MAJOR : MINOR;
+    ctx.beginPath();
+    for (let k = isMajor ? 0 : 1; k < RAYS; k += 2) {
+      const a = (k * 2 * Math.PI) / RAYS;
+      const seg = clipSegment(0, 0, far * 1.01 * Math.cos(a), far * 1.01 * Math.sin(a), rect);
+      if (!seg) continue;
+      ctx.moveTo(vp.sx(seg[0]), vp.sy(seg[1]));
+      ctx.lineTo(vp.sx(seg[2]), vp.sy(seg[3]));
+    }
+    ctx.stroke();
+  }
+}
+
+function circlePath(ctx: CanvasRenderingContext2D, vp: Viewport, r: number, win: [number, number] | null): void {
+  const R = r * vp.scale;
+  if (R < 2e4 || !win) {
+    // small enough for the canvas to draw exactly
+    ctx.moveTo(vp.sx(0) + R, vp.sy(0));
+    ctx.arc(vp.sx(0), vp.sy(0), R, 0, 2 * Math.PI);
+    return;
+  }
+  // a huge circle: only the arc in view, computed in world units to keep its precision
+  const [lo, hi] = win;
+  const n = Math.min(4000, Math.max(8, Math.ceil(((hi - lo) * R) / 4)));
+  for (let i = 0; i <= n; i++) {
+    const a = lo + ((hi - lo) * i) / n;
+    const sx = vp.sx(r * Math.cos(a));
+    const sy = vp.sy(r * Math.sin(a));
+    if (i === 0) ctx.moveTo(sx, sy);
+    else ctx.lineTo(sx, sy);
+  }
+}
+
+/** π/6, π/3… where each major ray leaves the view. */
+function drawAngleLabels(ctx: CanvasRenderingContext2D, vp: Viewport): void {
+  const inset = { xmin: 24, xmax: vp.width - 24, ymin: 14, ymax: vp.height - 28 };
+  const ox = vp.sx(0);
+  const oy = vp.sy(0);
+  ctx.font = FONT;
+  ctx.lineJoin = 'round';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (let k = 0; k < RAYS; k += 2) {
+    const a = (k * 2 * Math.PI) / RAYS;
+    const dx = Math.cos(a);
+    const dy = -Math.sin(a);
+    const t = rayExit(ox, oy, dx, dy, inset);
+    if (t === null) continue;
+    let x = ox + dx * t;
+    let y = oy + dy * t;
+    // on the axes, step aside from the axis' own numbers (they sit below the x-axis and left of the y-axis)
+    const onX = k % (RAYS / 2) === 0;
+    const onY = k % (RAYS / 4) === 0 && !onX;
+    if (onX) y -= 11;
+    if (onY) x += 8;
+    ctx.textAlign = onY ? 'left' : 'center';
+    haloText(ctx, piFraction(k, RAYS / 2), x, y, '#6b6b6b');
+  }
+}
+
+function drawAxes(ctx: CanvasRenderingContext2D, vp: Viewport, major: number): void {
+  const { width: W, height: H } = vp;
   const ax = vp.sx(0);
   const ay = vp.sy(0);
   ctx.strokeStyle = '#1f1f1f';
