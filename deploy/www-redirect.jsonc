@@ -1,0 +1,10 @@
+// Cloudflare Worker for www.3odesic.com: redirects every request to 3odesic.com.
+// Deployed by `pnpm release` together with the app (../wrangler.jsonc).
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "3odesic-www",
+  "main": "www-redirect.js",
+  "compatibility_date": "2026-11-04",
+  "workers_dev": false,
+  "routes": [{ "pattern": "www.3odesic.com", "custom_domain": true }]
+}

@@ -33,6 +33,7 @@ pnpm dev            # http://localhost:5173. Downloads Python (Pyodide) and the 
 | `pnpm test` | Renderer and app unit tests (vitest) |
 | `pnpm test:py` | `threo` and kernel tests (pytest) |
 | `pnpm test:e2e` | Browser tests against the production build (`pnpm build` first) |
+| `pnpm release` | Build, then put it live at https://3odesic.com (see [Deploy](#deploy)) |
 
 The Python package lives in `packages/threo-py`:
 
@@ -102,9 +103,25 @@ brand/               The logo, icons and colours. brand/mark.py draws them
 
 The browser and local Python both draw through the same scene protocol and the same renderer. Other languages, and later AI agents, can target the same protocol. Where the project is going, and the decisions behind it, are in [ROADMAP.md](ROADMAP.md).
 
+## Deploy
+
+https://3odesic.com is served by Cloudflare Workers as static files only: Python runs in each visitor's browser, so there is no server to scale, and Cloudflare serves static files free with no bandwidth limit. A first visit downloads about 17.5 MB (Python and numpy); after that the service worker serves the app from the browser's cache.
+
+```sh
+npx wrangler login   # once per machine
+pnpm release         # build, then deploy
+```
+
+`pnpm release` deploys two Workers:
+
+- **`3odesic`** ([wrangler.jsonc](wrangler.jsonc)) serves `packages/app/dist` at 3odesic.com.
+- **`3odesic-www`** ([deploy/www-redirect.jsonc](deploy/www-redirect.jsonc)) redirects www.3odesic.com to it. Saved graphs live in the browser per address, so the app has only one address (no `*.workers.dev` copy either).
+
+The domain is registered at Porkbun and its nameservers point to Cloudflare, which manages its DNS. Wrangler creates the DNS records for both addresses. "Always Use HTTPS" is on in Cloudflare (SSL/TLS → Edge Certificates): the service worker and interrupting Python only work over HTTPS. `wrangler dev` needs macOS ≥ 13.5; on older macOS, use `pnpm preview` to try a build locally. Wrangler is pinned to 4.158.0, the last version that runs on Node 22.8. Once Node is ≥ 22.19 it can be updated.
+
 ## Notes
 
 - **Node 22.8.** `pnpm-workspace.yaml` sets `nodeVersion: 22.12.0` so pnpm installs Vite's native bindings on this machine's Node 22.8. Once Node is upgraded to ≥ 22.12, that line can go.
-- **Interrupting Python** needs cross-origin isolation (COOP/COEP). The dev and preview servers set these headers, and `public/_headers` covers Netlify and Cloudflare Pages. On any other host the service worker adds them after the first load. Without isolation, runaway code is stopped by restarting Python.
+- **Interrupting Python** needs cross-origin isolation (COOP/COEP). The dev and preview servers set these headers, and `public/_headers` covers Cloudflare (where 3odesic.com is hosted) and Netlify. On any other host the service worker adds them after the first load. Without isolation, runaway code is stopped by restarting Python.
 - **Local graphs are snapshots.** `threo.plot` outside the app writes a standalone HTML file. Curves are pre-sampled over a wide range, so panning far enough reaches their ends. Points can be dragged, but nothing re-runs.
 - Cells that watch state (loops, event handlers, buttons) aren't re-run by the mutations they observe; otherwise a loop would restart itself on every tick.
