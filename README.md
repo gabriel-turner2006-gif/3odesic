@@ -153,7 +153,7 @@ The domain is registered at Porkbun and its nameservers point to Cloudflare, whi
 `threo` is published to PyPI by [.github/workflows/threo.yml](.github/workflows/threo.yml), which also tests it on Python 3.10–3.14 on Linux, macOS and Windows for every pull request that touches `packages/threo-py` or the app. The package includes the local app: the workflow builds it (`pnpm build:local`) before building the package, and checks that the package can start `threo` on its own. To release a version:
 
 1. Set the same version in `packages/threo-py/pyproject.toml` and `__version__` in `packages/threo-py/src/threo/__init__.py`.
-2. Merge, then tag the commit and push the tag: `git tag threo-v0.2.0 && git push origin threo-v0.2.0`.
+2. Merge, then tag the commit and push the tag: `git tag threo-v0.3.0 && git push origin threo-v0.3.0`.
 
 The tag runs the tests, builds the package, checks that the tag matches the version, and uploads it. PyPI trusts this workflow directly (trusted publishing), so there is no API token to keep. PyPI never accepts the same version twice, so a mistake means a new version number.
 
