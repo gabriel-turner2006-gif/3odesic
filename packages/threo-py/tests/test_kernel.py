@@ -67,6 +67,27 @@ def test_analyze_defs_and_refs():
         analyze("return 5")  # compile-time errors count as syntax errors
 
 
+def test_analyze_top_level_await():
+    # Python 3.14's symtable rejects top-level await, which cells use (await threo.frame()).
+    # A cell must get the same analysis as the same code without async.
+    cells = [
+        ("for i in range(3):\n    P[i] = (i, k)\n    await threo.frame()\ndone = True",
+         "for i in range(3):\n    P[i] = (i, k)\n    threo.frame()\ndone = True"),
+        ("v = await threo.sleep(dt)", "v = threo.sleep(dt)"),
+        ("async for y in gen():\n    total = y + c\nasync with lock() as m:\n    w = m",
+         "for y in gen():\n    total = y + c\nwith lock() as m:\n    w = m"),
+        ("L = [y async for y in gen() if y > lo]\nM = [await f(x) for x in L]",
+         "L = [y for y in gen() if y > lo]\nM = [f(x) for x in L]"),
+    ]
+    for code, plain in cells:
+        a, b = analyze(code), analyze(plain)
+        assert (a.defs, a.refs, a.scratch, a.display_name) == (b.defs, b.refs, b.scratch, b.display_name), code
+    a = analyze(cells[0][0])
+    assert a.defs == {"done"} and {"P", "k", "threo"} <= a.refs and a.scratch == {"i"}
+    with pytest.raises(SyntaxError):
+        analyze("def g():\n    await threo.frame()")  # still an error inside a plain function
+
+
 def test_user_example_runs_and_reports_values():
     async def go():
         h = Harness()
