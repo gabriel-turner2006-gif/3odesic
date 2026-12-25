@@ -114,7 +114,9 @@ _LAST: dict[Any, tuple[np.ndarray, float]] = {}
 
 
 def _memory_key(model, names: list[str]):
-    code = getattr(model, "__code__", None)
+    # a function defined in a cell is wrapped (threo.fn) so that it can do math: its code is
+    # the original's
+    code = getattr(inspect.unwrap(model), "__code__", None)
     if code is None:
         return None
     key = (code, tuple(names))
@@ -209,8 +211,17 @@ def _evaluate(model: Callable, x: np.ndarray, p: np.ndarray) -> np.ndarray:
                 return np.full(x.shape, float(out))
         except Exception:
             pass
-        flat = np.array([float(model(float(v), *p)) for v in np.ravel(x)])
+        flat = np.array([_at_point(model, float(v), p) for v in np.ravel(x)])
         return flat.reshape(x.shape)
+
+
+def _at_point(model: Callable, x: float, p: np.ndarray) -> float:
+    """The model at one x, nan where it is undefined for these parameters (math.exp overflowing
+    while a scan tries a large rate, say): that candidate fits badly rather than stopping the fit."""
+    try:
+        return float(model(x, *p))
+    except (ArithmeticError, ValueError):
+        return math.nan
 
 
 def _linear_design(model, X, k):

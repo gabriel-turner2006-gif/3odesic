@@ -663,6 +663,55 @@ test('files dropped on the page are added; a dropped graph opens', async ({ page
   await expect(page.getByLabel('Graph title')).toHaveValue('Dropped graph');
 });
 
+test("opening another graph doesn't run the old graph's cells on its files", async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.getByTestId('add-file-input').setInputFiles({ name: 'data.txt', mimeType: 'text/plain', buffer: Buffer.from('a') });
+  await page.evaluate(() => (window as any).__3o.store.getState().addCells(['n = open("data.txt").read() and open("log.txt", "a").write("old ")']));
+  await expect.poll(() => graphFiles(page)).toEqual(['data.txt', 'log.txt']);
+
+  // the new graph has its own data.txt (and no log.txt): the old cell that reads data.txt and
+  // writes log.txt must not run on it
+  const b64 = (s: string) => Buffer.from(s).toString('base64');
+  const graph = JSON.stringify({
+    format: '3odesic',
+    version: 1,
+    title: 'Another graph',
+    cells: [{ id: 'z', type: 'code', code: 'import os\nseen = (open("data.txt").read(), os.path.exists("log.txt"))' }],
+    files: { 'data.txt': b64('b') },
+  });
+  await page.evaluate((g) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([g], 'another.3o.json'));
+    document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, graph);
+  await expect.poll(async () => (await result(page, 'z'))?.display?.items?.join(' ')).toBe("'b' False");
+  expect(await graphFiles(page)).toEqual(['data.txt']);
+});
+
+test('undo and redo work from anywhere, a burst of typing at a time', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  const code = () => page.evaluate(() => (window as any).__3o.store.getState().doc.cells.map((c: { code: string }) => c.code).join('|'));
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, 'a = 12345', false);
+  await page.waitForTimeout(1000);
+  await typeLine(page, ' + 1', false);
+  // after clicking the graph (or the undo button), the keys still undo
+  await page.getByTestId('graph').click({ position: { x: 300, y: 300 } });
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(code).toBe('a = 12345');
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(code).toBe('');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(code).toBe('a = 12345');
+  await page.getByTitle(/^Redo/).click();
+  await expect.poll(code).toBe('a = 12345 + 1');
+  await page.getByTitle(/^Undo/).click();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(code).toBe('');
+});
+
 test('keys pressed on the graph reach on_key and keydown', async ({ page }) => {
   await page.goto('./?new');
   await ready(page);

@@ -11,6 +11,15 @@ import { addFiles, downloadFile, fileSize, removeFile } from './state/files';
 import { exportPython, newLocal, openFile, openLocal, saveFile, saveLocal } from './state/persistence';
 import { useStore } from './state/store';
 
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+/** The shortcut key as the computer writes it. */
+const MOD = MAC ? '⌘' : 'Ctrl+';
+
+/** Whether a key pressed here is typing (which undoes itself, in a cell or a text box). */
+function typingIn(t: EventTarget | null): boolean {
+  return t instanceof Element && t.closest('input:not([type=range]):not([type=checkbox]), textarea, [contenteditable], .cm-editor') !== null;
+}
+
 function Popover({ button, children, className }: { button: (open: boolean, toggle: () => void) => ReactNode; children: (close: () => void) => ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -97,10 +106,10 @@ export function GraphTools() {
   const canRedo = useStore((s) => s.future.length > 0);
   return (
     <div className="tools">
-      <button className="icon-btn" title="Undo (⌘Z)" disabled={!canUndo} onClick={() => useStore.getState().undo()}>
+      <button className="icon-btn" title={`Undo (${MOD}Z)`} disabled={!canUndo} onClick={() => useStore.getState().undo()}>
         <I.Undo />
       </button>
-      <button className="icon-btn" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={() => useStore.getState().redo()}>
+      <button className="icon-btn" title={`Redo (${MAC ? '⇧⌘Z' : 'Ctrl+Y'})`} disabled={!canRedo} onClick={() => useStore.getState().redo()}>
         <I.Redo />
       </button>
       <button className="icon-btn" title="Reroll random numbers" data-testid="reroll" onClick={() => bridge.reroll(newSeed())}>
@@ -214,7 +223,7 @@ function LocalMenu({ close, addFile }: { close: () => void; addFile: () => void 
           close();
         }}
       >
-        Save <kbd>⌘S</kbd>
+        Save <kbd>{MOD}S</kbd>
       </button>
       <button
         onClick={() => {
@@ -298,6 +307,13 @@ export function TopBar({ stacked }: { stacked: boolean }) {
       } else if (mod && e.key === '.') {
         e.preventDefault();
         bridge.kernel.stop();
+      } else if (mod && /^[zy]$/i.test(e.key) && !e.altKey && !e.defaultPrevented && !typingIn(e.target)) {
+        // undo and redo the graph from anywhere: after clicking the buttons, the graph or a slider
+        // (in a cell, the cell's own keys do it)
+        e.preventDefault();
+        const st = useStore.getState();
+        if (e.key.toLowerCase() === 'y' || e.shiftKey) st.redo();
+        else st.undo();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -337,7 +353,7 @@ export function TopBar({ stacked }: { stacked: boolean }) {
                 close();
               }}
             >
-              Open… <kbd>⌘O</kbd>
+              Open… <kbd>{MOD}O</kbd>
             </button>
             <button
               onClick={() => {
@@ -345,7 +361,7 @@ export function TopBar({ stacked }: { stacked: boolean }) {
                 close();
               }}
             >
-              Save <kbd>⌘S</kbd>
+              Save <kbd>{MOD}S</kbd>
             </button>
             <button
               data-testid="export-py"

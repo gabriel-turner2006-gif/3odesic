@@ -371,6 +371,9 @@ class Kernel:
         self._files: dict[str, tuple[int, int]] = {}  # name: (mtime, size) the graph has
         self._file_sent: dict[str, float] = {}
         self._file_rescan: Any = None
+        self._too_big: list[str] = []  # files that grew past MAX_FILE_BYTES, to say so once
+        self._files_for_sync: set[str] = set()  # files that came with a graph being opened
+        self._files_coming: set[str] = set()  # files arriving over several messages, so far
         self.on_cell_start = on_cell_start
         self.cells: dict[str, Cell] = {}
         self.order: list[str] = []
@@ -510,6 +513,10 @@ class Kernel:
             if cid in self.cells:
                 self.skip_once.add(cid)
                 roots.add(cid)
+        if self._files_for_sync:
+            # the opened graph's cells that read its files
+            roots |= self._mentioning(self._files_for_sync)
+            self._files_for_sync.clear()
         roots |= self.stale
         await self._run_roots(roots, origin)
 
@@ -1112,8 +1119,12 @@ class Kernel:
         """Files added to or removed from the graph: written to (or deleted from) the working
         folder, where cells read them by name. ``keep`` leaves files that are already there alone
         (opening a graph on a computer doesn't overwrite the folder's files). Cells that mention a
-        file by name re-run."""
-        changed = []
+        file by name re-run; with ``defer`` (a graph being opened, whose cells come next) they run
+        at the next sync instead, so the old graph's cells never run on the new graph's files.
+
+        Big files come in pieces (a WebSocket message has a size limit): ``more`` says more pieces
+        or files are coming, so cells wait for the last; ``append`` adds a piece to its file."""
+        append = bool(msg.get("append"))
         for name, data in (msg.get("files") or {}).items():
             if not file_name_ok(name):
                 continue
@@ -1124,17 +1135,30 @@ class Kernel:
                     pass
                 self._files.pop(name, None)
             else:
-                if msg.get("keep") and os.path.exists(name):
+                if append and name not in self._files_coming:
+                    continue  # the rest of a file that was kept as it was
+                if not append and msg.get("keep") and os.path.exists(name):
                     continue
                 raw = base64.b64decode(data)  # before opening, which empties the file
-                with open(name, "wb") as f:
+                with open(name, "ab" if append else "wb") as f:
                     f.write(raw)
                 st = os.stat(name)
                 self._files[name] = (st.st_mtime_ns, st.st_size)
-            changed.append(name)
-        ids = {c.id for c in self._code_cells() if any(n in c.code for n in changed)}
+            self._files_coming.add(name)
+        if msg.get("more"):
+            return
+        changed, self._files_coming = self._files_coming, set()
+        if msg.get("defer"):
+            self._files_for_sync.update(changed)
+            return
+        ids = self._mentioning(changed)
         if ids:
             await self._run_roots(ids, "files")
+
+    def _mentioning(self, names: Iterable[str]) -> set[str]:
+        """The code cells that mention any of these file names."""
+        names = list(names)
+        return {c.id for c in self._code_cells() if any(n in c.code for n in names)}
 
     def _scan_files(self) -> dict[str, str | None]:
         """Files the cells wrote, changed or deleted in the working folder since the last look,
@@ -1155,7 +1179,13 @@ class Kernel:
             if self._files.get(e.name) == sig:
                 continue
             if st.st_size > MAX_FILE_BYTES:
-                self._files[e.name] = sig  # too big to keep in a graph
+                # too big to keep in a graph: it lets go of any copy it had, so that an old one
+                # doesn't come back when the graph is opened again (the file itself stays here
+                # while the page is open)
+                if e.name not in self._files or self._files[e.name][1] <= MAX_FILE_BYTES:
+                    self._too_big.append(e.name)
+                self._files[e.name] = sig
+                out[e.name] = None
                 continue
             if now - self._file_sent.get(e.name, -math.inf) < 1.0:
                 later = True
@@ -1307,6 +1337,8 @@ class Kernel:
         msg = {"type": "update", "ops": ops, "results": results, "active": self._active_count()}
         if files:
             msg["files"] = files
+        if self._too_big:
+            msg["filesTooBig"], self._too_big = self._too_big, []
         text, bufs = encode_with_buffers(msg)
         self.emit(text, bufs)
 

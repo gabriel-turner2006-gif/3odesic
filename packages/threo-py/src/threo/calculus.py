@@ -95,7 +95,17 @@ def _f_vec(f: Callable, xs: np.ndarray) -> np.ndarray:
                 return out
         except Exception:
             pass
-        return np.array([float(f(float(v))) for v in xs])
+        return np.array([_f_at(f, float(v)) for v in xs])
+
+
+def _f_at(f: Callable, x: float) -> float:
+    """f(x), with nan where it is undefined (1/0, √ of a negative, overflow): an integral treats
+    those like numpy's inf and nan, and looks closer."""
+    try:
+        with np.errstate(all="ignore"):
+            return float(f(x))
+    except (ArithmeticError, ValueError):
+        return math.nan
 
 
 def _gk15(f: Callable, a: float, b: float) -> tuple[float, float]:
@@ -134,49 +144,110 @@ def integral(f: Callable, a: float, b: float, *, tol: float = 1e-10) -> float:
 
 
 def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -> float:
-    """Split the piece with the largest error estimate until the total error is small. If that
-    takes more than ``budget`` splits and the error is still large, the integral diverges."""
+    """Split the piece with the largest error estimate until the total error is small.
+
+    Next to a singular point the pieces get narrow. There the point is found and made the end
+    of a piece, and ``f`` is checked against a power law out from it, f ≈ A·|x − c|^-p: from
+    p ≥ 1 the integral diverges (1/x, tan at π/2), and below 1 the rest of the way to the point
+    is integrated exactly (x^-0.9, 1/√|x − 0.3|). If neither settles within ``budget`` splits, the
+    integral is undefined."""
+    span = b - a
+
     def piece(lo: float, hi: float) -> tuple[float, float]:
         val, err = _gk15(f, lo, hi)
         if not (math.isfinite(val) and math.isfinite(err)):
-            if hi - lo <= 64 * math.ulp(max(abs(lo), abs(hi))):
-                return 0.0, 0.0  # as narrow as numbers get: what its neighbours hold decides
             return 0.0, math.inf  # infinite or undefined here: it has to be split
         return val, err
 
+    def size(x: float) -> float:
+        y = _f_at(f, x)
+        return abs(y) if math.isfinite(y) else math.inf
+
+    def side(c: float, out: float, step: float) -> tuple[list[float], float, float] | None:
+        """Local exponents p of |f| ≈ A·d^-p at distances step, 2·step, 4·step, 8·step out from c,
+        with the nearest distance and value."""
+        ds, ys = [], []
+        for k in range(4):
+            x = c + out * step * 2**k
+            if not a <= x <= b:
+                return None
+            y = _f_at(f, x)
+            if not math.isfinite(y) or y == 0:
+                return None
+            ds.append(abs(x - c))
+            ys.append(y)
+        if len({y > 0 for y in ys}) > 1 or min(ds) == 0:
+            return None
+        return [math.log(abs(ys[i] / ys[i + 1])) / math.log(ds[i + 1] / ds[i]) for i in range(3)], ds[0], ys[0]
+
+    def power_law(lo: float, hi: float) -> tuple[str, float] | None:
+        """("pole", 0) or ("tail", the piece's integral) if f follows a power law out from the
+        end of this narrow piece that it grows towards; None if it doesn't (yet)."""
+        w = hi - lo
+        # at float resolution a pole between two numbers looks slightly less than 1/d
+        coarse = w <= 64 * math.ulp(max(abs(lo), abs(hi)))
+        got = [g for g in (side(lo, 1.0, w), side(hi, -1.0, w)) if g is not None]
+        if not got:
+            return None
+        ps, d0, y0 = max(got, key=lambda g: g[0][0])
+        spread, p = max(ps) - min(ps), ps[0]
+        if spread <= 1e-6 and p >= 1 - 1e-6 or coarse and min(ps) >= 0.98 and spread < 0.05:
+            return "pole", 0.0
+        if spread > 1e-6 or p >= 1:
+            return None
+        return "tail", math.copysign(abs(y0) * d0**p * w ** (1 - p) / (1 - p), y0)
+
+    def peak(lo: float, hi: float) -> float | None:
+        """Where |f| is largest inside the piece, if it is clearly larger there than at the ends:
+        a singular point (found to the nearest number, as f is computed with floats)."""
+        ends = max(size(lo), size(hi))
+        if math.isinf(ends):
+            return None  # singular at an end already
+        l, h = lo, hi
+        for _ in range(200):
+            if h - l <= 8 * math.ulp(max(abs(l), abs(h))):
+                break
+            m1, m2 = l + (h - l) / 3, h - (h - l) / 3
+            if size(m1) < size(m2):
+                l = m1
+            else:
+                h = m2
+        xs = [l]
+        while xs[-1] < h and len(xs) < 32:  # the last few numbers, every one of them
+            xs.append(math.nextafter(xs[-1], math.inf))
+        c = max(xs, key=size)
+        if not lo < c < hi or size(c) <= 2 * ends:
+            return None
+        return c
+
     val, err = piece(a, b)
     heap = [(-err, a, b, val)]
-    total, total_err, bad = val, (err if math.isfinite(err) else 0.0), (0 if math.isfinite(err) else 1)
-    def blows_up() -> bool:
-        # Next to a pole (1/x, tan at π/2) the pieces within a millionth and within a billionth
-        # of it hold much the same amount, however close they get; next to a spike that
-        # integrates (1/√x, x^-0.8) what they hold shrinks as they get closer.
-        def near(width: float) -> float:
-            return math.fsum(abs(v) for _, lo, hi, v in heap if hi - lo < width * (b - a))
-
-        n9 = near(1e-9)
-        if n9 <= 1e-3 * max(1.0, math.fsum(abs(v) for *_, v in heap)):
-            return False
-        return near(1e-12) > 0.45 * n9
-
-    for n in range(budget):
+    total_err, bad = (err if math.isfinite(err) else 0.0), (0 if math.isfinite(err) else 1)
+    total = val
+    for _ in range(budget):
         if not bad and total_err <= max(tol, 1e-12 * abs(total)):
-            if blows_up():
-                break
             return math.fsum(v for *_, v in heap)
-        if n and n % 100 == 0 and blows_up():
-            break  # a pole: more splitting won't help
-        e, lo, hi, v = heap[0]
-        mid = (lo + hi) / 2
-        if not lo < mid < hi:  # the worst piece can't be split any finer
-            break
-        heapq.heappop(heap)
+        e, lo, hi, v = heapq.heappop(heap)
         total -= v
         if math.isinf(e):
             bad -= 1
         else:
             total_err += e  # e is the negated error
-        for x0, x1 in ((lo, mid), (mid, hi)):
+        cut = (lo + hi) / 2
+        if hi - lo < 1e-9 * span:
+            found = power_law(lo, hi)
+            if found is not None:
+                if found[0] == "pole":
+                    break
+                heapq.heappush(heap, (-0.0, lo, hi, found[1]))  # integrated exactly: done
+                total += found[1]
+                continue
+            cut = peak(lo, hi) or cut  # split at the singular point, so that it is an end
+        if not lo < cut < hi:  # the worst piece can't be split any finer
+            heapq.heappush(heap, (e, lo, hi, v))
+            bad += math.isinf(e)
+            break
+        for x0, x1 in ((lo, cut), (cut, hi)):
             pv, pe = piece(x0, x1)
             heapq.heappush(heap, (-pe, x0, x1, pv))
             total += pv
@@ -184,11 +255,12 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
                 bad += 1
             else:
                 total_err += pe
-    if not bad:
+    else:
         total = math.fsum(v for *_, v in heap)
         total_err = math.fsum(-e for e, *_ in heap)
-        if total_err <= 1e-6 * max(1.0, abs(total)) and not blows_up():
-            return total  # close enough, though not to full precision
+        if not bad and total_err <= 1e-4 * max(1.0, abs(total)):
+            # close enough, though not to full precision: show only the digits it is sure of
+            return round(total, -math.floor(math.log10(100 * total_err))) if total_err > 0 else total
     warnings.warn("the integral doesn't converge, so it is undefined (nan)", RuntimeWarning, stacklevel=3)
     return math.nan
 

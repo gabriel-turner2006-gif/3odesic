@@ -517,13 +517,14 @@ EXAMPLES: dict[str, list[str]] = {
         "A = threo.pointarray([(0, 0), (0.6, 0.3), (-0.4, 0.5), (0.1, -0.6)])\n"
         "B = threo.pointarray([(2, 0.5), (-1.8, 1.2), (0.3, 2), (-0.5, -2), (1.6, -1.4)])\n"
         "X, y = threo.nn.labeled(A, B)",
-        "net = threo.nn.MLP([2, 8, 8, 1])\ntraining = threo.nn.fit(net, X, y, lr=0.05)",
+        "net = threo.nn.MLP([2, 8, 8, 1])  # its own cell: new data re-runs only the fit",
+        "training = threo.nn.fit(net, X, y, lr=0.05)",
         "threo.plot(net, color=\"blue\")\nthreo.plot(A, color=\"orange\")\nthreo.plot(B, color=\"blue\")",
         "training.accuracy  # drag a point: it keeps learning",
     ],
     "nn.Training": [
-        "X = [[1, 1], [2, 1], [-1, -2], [-2, -1]]\ny = [\"cat\", \"cat\", \"dog\", \"dog\"]\n"
-        "net = threo.nn.MLP([2, 8, 2])  # one output per label\n"
+        "X = [[1, 1], [2, 1], [-1, -2], [-2, -1]]\ny = [\"cat\", \"cat\", \"dog\", \"dog\"]",
+        "net = threo.nn.MLP([2, 8, 2])  # one output per label",
         "training = threo.nn.fit(net, X, y, epochs=100)",
         "training.predict([1.5, 2])",
         "threo.plot(training.curve, connect=True)",

@@ -1,6 +1,6 @@
 /** Files a graph keeps: adding them (dropped or chosen), downloading and removing them. */
 import { LOCAL } from '../local';
-import { bridge } from './bridge';
+import { bridge, PIECE_CHARS } from './bridge';
 import { FILE_NAME } from './doc';
 import { useStore } from './store';
 
@@ -37,7 +37,7 @@ export function starterCode(file: string, taken: Set<string>): string | null {
     case 'tsv':
       return `import pandas as pd\n${name} = pd.read_csv(${f}, sep="\\t")`;
     case 'xlsx':
-      return `import pandas as pd\n${name} = pd.read_excel(${f})`;
+      return `import pandas as pd\nimport openpyxl  # pandas reads .xlsx files with it\n${name} = pd.read_excel(${f})`;
     case 'json':
       return `import json\n${name} = json.load(open(${f}))`;
     case 'npy':
@@ -71,17 +71,32 @@ export async function addFiles(list: File[]): Promise<void> {
       skipped.push(f.name);
       continue;
     }
-    files[safeName(f.name)] = toBase64(await f.arrayBuffer());
+    if (!LOCAL) files[safeName(f.name)] = toBase64(await f.arrayBuffer());
   }
   if (skipped.length) {
     alert(`${skipped.join(', ')}: a graph on the website keeps files up to 25 MB. For bigger data, run 3odesic on your own Python (pip install threo, then threo).`);
   }
-  if (!Object.keys(files).length) return;
-  bridge.addFiles(files);
+  let names: string[];
+  if (LOCAL) {
+    // written to the folder: sent as they are read, in pieces, as a file can be any size
+    const named = list.map((f) => [safeName(f.name), f] as const);
+    const step = (PIECE_CHARS / 4) * 3;
+    for (const [i, [name, f]] of named.entries()) {
+      for (let at = 0; at === 0 || at < f.size; at += step) {
+        const piece = toBase64(await f.slice(at, at + step).arrayBuffer());
+        bridge.sendFilePiece(name, piece, { append: at > 0, more: i < named.length - 1 || at + step < f.size });
+      }
+    }
+    names = named.map(([name]) => name);
+  } else {
+    useStore.getState().setFiles(files);
+    names = Object.keys(files);
+  }
+  if (!names.length) return;
   const st = useStore.getState();
   const taken = new Set(Object.values(st.results).flatMap((r) => r.defs ?? []));
   const codes: string[] = [];
-  for (const name of Object.keys(files)) {
+  for (const name of names) {
     if (st.doc.cells.some((c) => c.code.includes(name))) continue; // already opened: it re-runs
     const code = starterCode(name, taken);
     if (code) {
@@ -98,7 +113,7 @@ export function removeFile(name: string): void {
 
 export function downloadFile(name: string): void {
   const data = useStore.getState().doc.files?.[name];
-  if (!data) return;
+  if (data === undefined) return; // (an empty file is "")
   const bin = atob(data);
   const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes]));
