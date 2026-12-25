@@ -1,3 +1,5 @@
+import { INTERRUPTIBLE, openChannel } from 'virtual:3o-channel';
+import type { Channel } from './channel';
 import type { ApiCategory, ApiEntry, FromWorker, KernelMsg, KernelUpdate, Origin } from './protocol';
 
 /** Time a run may take before it is interrupted, by origin. Explicit runs have no limit. */
@@ -12,57 +14,54 @@ const LIMITS: Partial<Record<Origin | string, number>> = {
 
 export interface KernelEvents {
   onBoot(stage: string): void;
-  onReady(python: string): void;
+  onReady(python: string, executable?: string): void;
   onManifest(manifest: ApiEntry[], categories: ApiCategory[]): void;
   onBootError(error: string): void;
   onUpdate(u: KernelUpdate): void;
   onBusy(busy: boolean, limited: boolean): void;
   /** What is loading before a run ("Loading scikit-learn, scipy…"), or null. */
   onPackages(text: string | null): void;
-  /** Called when the worker had to be restarted because code hung without interrupt support. */
+  /** Called when Python had to be restarted because code hung without interrupt support. */
   onRestart(hungCell: string | null): void;
 }
 
-/** Main-thread handle on the Python worker. */
+/** Main-thread handle on Python (a worker on the website, the computer's own in the local app). */
 export class KernelClient {
-  private worker: Worker | null = null;
-  private interrupt: Uint8Array | null = null;
+  private channel: Channel | null = null;
   private calls = new Map<number, { resolve: (v: string) => void; reject: (e: Error) => void }>();
   private nextCall = 1;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private runningCell: string | null = null;
   private busy = false;
   ready = false;
-  readonly isolated = typeof SharedArrayBuffer !== 'undefined' && globalThis.crossOriginIsolated === true;
+  /** Runaway code can be interrupted (otherwise Python is restarted). */
+  readonly isolated = INTERRUPTIBLE;
 
   constructor(private events: KernelEvents, private seed: number) {}
 
   start(): void {
-    const sab = this.isolated ? new SharedArrayBuffer(1) : null;
-    this.interrupt = sab ? new Uint8Array(sab) : null;
     this.ready = false;
-    this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
-    this.worker.onmessage = (e: MessageEvent<FromWorker>) => this.onMessage(e.data);
-    this.worker.onerror = (e) => this.events.onBootError(String(e.message || e));
-    this.worker.postMessage({ type: 'init', interrupt: sab, seed: this.seed, base: new URL(import.meta.env.BASE_URL, document.baseURI).href });
+    this.channel = openChannel(this.seed, {
+      message: (m) => this.onMessage(m),
+      error: (text) => this.events.onBootError(text),
+    });
   }
 
   send(msg: KernelMsg): void {
-    this.worker?.postMessage({ type: 'msg', msg });
+    this.channel?.send(msg);
   }
 
   call(fn: string, args: unknown[] = []): Promise<string> {
     const id = this.nextCall++;
     return new Promise((resolve, reject) => {
       this.calls.set(id, { resolve, reject });
-      this.worker?.postMessage({ type: 'call', id, fn, args });
+      this.channel?.call(id, fn, args);
     });
   }
 
   /** Stop whatever is running: interrupt Python, pause loops, cancel async cells. */
   stop(): void {
-    if (this.interrupt) this.interrupt[0] = 2;
-    else if (this.busy) this.restart();
+    if (!this.channel?.interrupt() && this.busy) this.restart();
     this.send({ type: 'stop' });
   }
 
@@ -77,7 +76,7 @@ export class KernelClient {
         break;
       case 'ready':
         this.ready = true;
-        this.events.onReady(m.python);
+        this.events.onReady(m.python, m.executable);
         break;
       case 'manifest':
         this.events.onManifest(m.manifest, m.categories);
@@ -123,15 +122,14 @@ export class KernelClient {
   private timeout(): void {
     this.timer = null;
     if (!this.busy) return;
-    if (this.interrupt) this.interrupt[0] = 2;
-    else this.restart();
+    if (!this.channel?.interrupt()) this.restart();
   }
 
   /** Without SharedArrayBuffer the only way to stop runaway code is a fresh worker. */
   private restart(): void {
     const hung = this.runningCell;
     this.clearTimer();
-    this.worker?.terminate();
+    this.channel?.close();
     this.busy = false;
     for (const c of this.calls.values()) c.reject(new Error('kernel restarted'));
     this.calls.clear();

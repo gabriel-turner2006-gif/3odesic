@@ -14,7 +14,9 @@ P = threo.pointarray(X, Y)
 threo.plot(P)
 ```
 
-Type those four cells and 100 points appear. Drag any point and every cell that uses `P` re-runs. The cells that made `X` and `Y` don't. The same code also runs outside the browser: `pip install` the package and run it as a script, and the graph opens in a browser tab.
+Type those four cells and 100 points appear. Drag any point and every cell that uses `P` re-runs. The cells that made `X` and `Y` don't.
+
+The same app also runs on your own Python. Run `pip install threo`, then `threo`. The app opens in your browser, its cells run on your computer with whatever packages you have installed, and graphs are saved as files in the folder you ran it from (see [Running on your own Python](#running-on-your-own-python)). Scripts that `import threo` run anywhere, and their graph opens in a browser tab.
 
 ## Quick start
 
@@ -28,11 +30,12 @@ pnpm dev            # http://localhost:5173. Downloads Python (Pyodide) and the 
 | Command | What it does |
 |---|---|
 | `pnpm dev` | Dev server. Editing a `.py` file in `packages/threo-py` reloads the page with the new code. |
-| `pnpm build` | Renderer bundle, then the app in `packages/app/dist` (static files, deploy anywhere) |
+| `pnpm build` | Renderer bundle, the app in `packages/app/dist` (static files, deploy anywhere), then the local app |
+| `pnpm build:local` | Only the app for the `threo` command, into `packages/threo-py/src/threo/_app` |
 | `pnpm preview` | Serve the production build on :4173 |
 | `pnpm test` | Renderer and app unit tests (vitest) |
 | `pnpm test:py` | `threo` and kernel tests (pytest) |
-| `pnpm test:e2e` | Browser tests against the production build (`pnpm build` first) |
+| `pnpm test:e2e` | Browser tests against the production build (`pnpm build` first). The local app's tests also need `packages/threo-py/.venv`, and are skipped without it |
 | `pnpm release` | Build, then put it live at https://3odesic.com (see [Deploy](#deploy)) |
 
 The Python package lives in `packages/threo-py`:
@@ -42,6 +45,8 @@ cd packages/threo-py
 uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same packages the app bundles
 .venv/bin/python -m pytest
 ```
+
+To run the `threo` command from the checkout, build the local app once (`pnpm build:local`) and run `.venv/bin/threo` in any folder. A venv made before the command existed needs `uv pip install -e .` again first. Run the build again after changing the app. Changes to the Python take effect the next time `threo` starts.
 
 ## Using the app
 
@@ -61,6 +66,24 @@ uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same pack
 - **Phones and tablets.** Wider than about 700 px (tablets, phones on their side, desktop), the cells sit beside the graph; drag the divider to resize, and the ‹ button hides them. On a phone held upright the graph sits above the cells, as in Desmos's phone app: drag the cell toolbar up or down to give either more room, and the ▾ button hides the cells. While you type in a cell, a strip of Python keys (indent, brackets, `:`, `=`, `threo.`, operators and arrow keys) sits above the keyboard.
 - **Files.** Graphs autosave in the browser. The ☰ menu saves and opens `.3o.json` files and opens `.py` files. **Export Python** writes a script with the cells in dependency order, which runs with the local `threo` package. Opening an exported script splits it back into its code cells (folders and notes are not kept).
 
+## Running on your own Python
+
+```sh
+pip install threo
+threo                  # a new graph in this folder
+threo orbits.3o.json   # open a graph (or start one with that name)
+threo script.py        # open a script as cells
+```
+
+`threo` starts a small server on this computer and opens 3odesic in your browser. It is the same app as 3odesic.com, but the cells run on the Python that `threo` was installed into: anything installed there can be imported (PyTorch and GPUs included), files are read from and written to your disk, and nothing has to download first. The terminal says which Python it is, and so does the status in the top bar.
+
+- **Files.** A graph is a `.3o.json` file, saved about half a second after each change. A new graph is called `untitled.3o.json` (or `untitled-2.3o.json`, and so on) and isn't written until you change something. `threo script.py` splits the script into cells and saves them to `script.3o.json`; the script itself is never changed. The ☰ menu starts a new graph, opens the other graphs and scripts in the folder, downloads a copy and exports Python. Examples open as new files. A file is never overwritten by a new one.
+- **One tab.** One page at a time is connected to Python. Opening the address in a second tab moves it there, and the first tab says so.
+- **Stopping.** Stop and the time limit for live typing work as on the website, and they don't lose the cells' state. Ctrl+C in the terminal stops `threo`; the page then says it isn't connected. Press Ctrl+C twice to stop at once if a cell won't let go.
+- **Security.** The server listens only on 127.0.0.1, at a random port unless you give `--port`. The address carries a random token that changes each time `threo` starts, and every request without it is refused. Requests must also name the server's own host and come from its own pages, so other websites open in your browser can't reach it. Cells can do anything Python can on your computer, so open only graphs and scripts you trust, as you would any script.
+
+`threo --no-browser` prints the address without opening a browser. `python -m threo` does the same as `threo`.
+
 ## Packages
 
 `threo`, `np` (numpy) and `math` are ready in every cell, and the whole Python standard library can be imported. Other packages load the first time a cell imports them (the top bar says what is loading), and that first load doesn't count against the time limit for live typing.
@@ -69,9 +92,9 @@ uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same pack
 |---|---|
 | **Bundled** (served by 3odesic; offline once used) | scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely, scikit-learn, xgboost, lightgbm, scikit-image, pillow |
 | **Any other package in the [Pyodide distribution](https://pyodide.org/en/stable/usage/packages-in-pyodide.html)** (from its CDN the first time, so online; cached afterwards) | polars, pyarrow, duckdb, opencv-python, astropy, biopython, sqlalchemy and ~300 more |
-| **Not available in the browser** | PyTorch, TensorFlow and JAX (no WebAssembly builds; use `threo.nn` for small networks), and packages with native code Pyodide doesn't build |
+| **Not available in the browser** | PyTorch, TensorFlow and JAX (no WebAssembly builds; use `threo.nn` for small networks), and packages with native code Pyodide doesn't build. All of them work with the [`threo` command](#running-on-your-own-python) |
 
-Browser Python is single-threaded (scikit-learn's `n_jobs` has no effect), has no GPU, and can use up to about 4 GB of memory. Locally, `pip install "threo[ml]"` installs the bundled set, and anything else you install works as usual. The bundled list lives in `packages/app/scripts/fetch-pyodide.mjs`; keep it in step with the `science` and `ml` extras in `packages/threo-py/pyproject.toml`.
+Browser Python is single-threaded (scikit-learn's `n_jobs` has no effect), has no GPU, and can use up to about 4 GB of memory. On your own computer, `pip install "threo[ml]"` installs the bundled set, and anything else you install works as usual, in scripts and in the `threo` command. The bundled list lives in `packages/app/scripts/fetch-pyodide.mjs`; keep it in step with the `science` and `ml` extras in `packages/threo-py/pyproject.toml`.
 
 ## threo at a glance
 
@@ -96,9 +119,9 @@ In the app, the **Reference** button in the top bar opens a searchable dictionar
 
 ```
 protocol/            Scene protocol v1: the JSON + typed-array format plots are sent in
-packages/threo-py/   The threo package, plus threo/kernel.py (the reactive cell runner)
+packages/threo-py/   The threo package, threo/kernel.py (the reactive cell runner) and threo/local (the threo command)
 packages/renderer/   Canvas 2D graph (no framework). It is bundled into the app and into threo for local use
-packages/app/        React app. Python runs in a Web Worker (Pyodide) and the UI never blocks on it
+packages/app/        React app. Python runs in a Web Worker (Pyodide), or over a WebSocket in the local app; the UI never blocks on it
 brand/               The logo, icons and colours. brand/mark.py draws them
 ```
 
@@ -122,7 +145,7 @@ The domain is registered at Porkbun and its nameservers point to Cloudflare, whi
 
 ## Releasing threo
 
-`threo` is published to PyPI by [.github/workflows/threo.yml](.github/workflows/threo.yml), which also tests it on Python 3.10–3.14 on Linux, macOS and Windows for every pull request that touches `packages/threo-py`. To release a version:
+`threo` is published to PyPI by [.github/workflows/threo.yml](.github/workflows/threo.yml), which also tests it on Python 3.10–3.14 on Linux, macOS and Windows for every pull request that touches `packages/threo-py` or the app. The package includes the local app: the workflow builds it (`pnpm build:local`) before building the package, and checks that the package can start `threo` on its own. To release a version:
 
 1. Set the same version in `packages/threo-py/pyproject.toml` and `__version__` in `packages/threo-py/src/threo/__init__.py`.
 2. Merge, then tag the commit and push the tag: `git tag threo-v0.2.0 && git push origin threo-v0.2.0`.
@@ -139,5 +162,5 @@ The 3odesic name and logo are not covered by the licence. That includes the file
 
 - **Node 22.8.** `pnpm-workspace.yaml` sets `nodeVersion: 22.12.0` so pnpm installs Vite's native bindings on this machine's Node 22.8. Once Node is upgraded to ≥ 22.12, that line can go.
 - **Interrupting Python** needs cross-origin isolation (COOP/COEP). The dev and preview servers set these headers, and `public/_headers` covers Cloudflare (where 3odesic.com is hosted) and Netlify. On any other host the service worker adds them after the first load. Without isolation, runaway code is stopped by restarting Python.
-- **Local graphs are snapshots.** `threo.plot` outside the app writes a standalone HTML file. Curves are pre-sampled over a wide range, so panning far enough reaches their ends. Points can be dragged, but nothing re-runs.
+- **Script graphs are snapshots.** `threo.plot` in a script (outside the app and the `threo` command) writes a standalone HTML file. Curves are pre-sampled over a wide range, so panning far enough reaches their ends. Points can be dragged, but nothing re-runs.
 - Cells that watch state (loops, event handlers, buttons) aren't re-run by the mutations they observe; otherwise a loop would restart itself on every tick.

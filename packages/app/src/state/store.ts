@@ -7,6 +7,8 @@ export interface KernelState {
   status: 'booting' | 'ready' | 'error';
   stage: string;
   python?: string;
+  /** The local app: the Python program cells run in. */
+  executable?: string;
   error?: string;
   busy: boolean;
   limited: boolean;

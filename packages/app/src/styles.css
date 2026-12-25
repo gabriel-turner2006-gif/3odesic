@@ -180,6 +180,32 @@ input[type='range'] {
   border-color: rgba(255, 255, 255, 0.5);
   background: rgba(255, 255, 255, 0.08);
 }
+/* the local app: the file the graph is saved in */
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  color: #9fabc2;
+  font: 12.5px var(--ui);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file-chip[data-saved='false'] {
+  font-style: italic;
+}
+.file-chip.error {
+  color: #ff8a80;
+  font-style: normal;
+}
+.file-chip svg {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+}
 .spacer {
   flex: 1;
 }
@@ -388,6 +414,19 @@ input[type='range'] {
   margin-left: auto;
   color: #999;
   font: 11px var(--ui);
+}
+.menu-sep.first {
+  margin-top: 0;
+  border-top: none;
+}
+.menu button.current {
+  color: #888;
+  cursor: default;
+}
+.menu-empty {
+  padding: 7px 10px;
+  color: #888;
+  font-size: 13px;
 }
 .menu-sep {
   margin-top: 4px;
@@ -1471,6 +1510,10 @@ body.dragging-cell .cell .actions {
   height: 5px;
   border-radius: 3px;
   background: #c9cdd4;
+}
+/* phones: the title is enough (the file name is in the menu's Open list) */
+.app.stacked .file-chip {
+  display: none;
 }
 .app.stacked .topbar {
   gap: 4px;

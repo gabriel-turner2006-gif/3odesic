@@ -18,8 +18,9 @@ function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) {
-      if (name !== '__pycache__' && name !== '_static') walk(p, out);
-    } else if (name.endsWith('.py')) out.push(p);
+      // local/ is the `threo` command's server and _app/ the local build: not for the browser
+      if (!['__pycache__', '_static', '_app', 'local'].includes(name)) walk(p, out);
+    } else if (name.endsWith('.py') && name !== '__main__.py') out.push(p);
   }
   return out;
 }
@@ -49,6 +50,33 @@ function threoSources(): Plugin {
           server.ws.send({ type: 'full-reload' });
         }
       });
+    },
+  };
+}
+
+/** `virtual:3o-channel`: how the page reaches Python. A Pyodide worker on the website; in the
+ * local app (`--mode localapp`), a WebSocket to the `threo` command, without the worker at all. */
+function channel(mode: string): Plugin {
+  const file = resolve(import.meta.dirname, 'src/kernel', mode === 'localapp' ? 'channel-socket.ts' : 'channel-worker.ts');
+  return {
+    name: '3o-channel',
+    enforce: 'pre',
+    resolveId: (s) => (s === 'virtual:3o-channel' ? file : null),
+  };
+}
+
+/** The local app's extras: its icons (not the whole public folder, which holds Pyodide), and no
+ * web app manifest (the address carries a one-time token, so it can't be installed). */
+function localApp(): Plugin {
+  const pub = resolve(import.meta.dirname, 'public');
+  return {
+    name: '3o-local-app',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace(/\s*<link rel="manifest"[^>]*>/, ''),
+    generateBundle() {
+      for (const name of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png']) {
+        this.emitFile({ type: 'asset', fileName: name, source: readFileSync(join(pub, name)) });
+      }
     },
   };
 }
@@ -96,14 +124,24 @@ function serviceWorker(): Plugin {
   };
 }
 
-export default defineConfig({
-  base: './',
-  plugins: [react(), threoSources(), serviceWorker()],
-  // the threo sources go to the Python worker, not into the page's bundle
-  worker: { format: 'es', plugins: () => [threoSources()] },
-  server: { headers: ISOLATION_HEADERS, port: 5173 },
-  preview: { headers: ISOLATION_HEADERS },
-  optimizeDeps: { exclude: ['pyodide'] },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+/** The threo package serves the local build from here (see threo/local/server.py). */
+const LOCAL_OUT = resolve(import.meta.dirname, '../threo-py/src/threo/_app');
+
+export default defineConfig(({ mode }) => {
+  const local = mode === 'localapp';
+  return {
+    base: './',
+    plugins: [react(), threoSources(), channel(mode), ...(local ? [localApp()] : [serviceWorker()])],
+    // the threo sources go to the Python worker, not into the page's bundle
+    worker: { format: 'es', plugins: () => [threoSources()] },
+    server: { headers: ISOLATION_HEADERS, port: 5173 },
+    preview: { headers: ISOLATION_HEADERS },
+    optimizeDeps: { exclude: ['pyodide'] },
+    build: {
+      target: 'es2022',
+      chunkSizeWarningLimit: 1500,
+      ...(local ? { outDir: LOCAL_OUT, emptyOutDir: true, copyPublicDir: false } : {}),
+    },
+    test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  };
 });

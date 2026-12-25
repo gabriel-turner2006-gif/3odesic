@@ -22,6 +22,8 @@ Where 3odesic is going, and the product decisions that shape it.
 - 3odesic.com, served by Cloudflare Workers as static files.
 - Phones and tablets: a phone layout with the graph above the cells (drag the toolbar to resize, a button to hide the cells), side by side on tablets and in landscape, room for notches and the on-screen keyboard, larger touch targets, press-and-hold to move cells, and a Python key strip above the keyboard. The Reference fits on phones.
 - A startup audit (December 2026). The page is usable in about 0.7 s on desktop and 1.4 s on a throttled phone, and Python is ready 4–7 s after a first visit. Most of that wait is starting the Python runtime (about 3 s); numpy takes 0.5 s and `threo` about 1 s. The app bundle shrank by a quarter (983 → 714 KB, 236 KB gzipped) now that `threo`'s source ships with the Python worker, and the Reference index is built after Python is ready instead of before.
+- `threo` on PyPI (0.1.0, December 2026): `pip install threo`, and scripts that plot open their graph in the browser.
+- The `threo` command (0.2.0): the full app in the browser, with cells running on the computer's own Python and graphs saved as `.3o.json` files in the folder. The app talks to the kernel through a channel, which is the Pyodide worker on the website and a WebSocket to a local server for `threo`. The server is only on 127.0.0.1 and needs a per-session token, and Stop and the time limit interrupt native Python without losing state. A script opens as cells and is never written to.
 
 ## Machine learning
 
@@ -61,7 +63,7 @@ PyTorch, JAX, GPUs, big datasets and long runs go to a job on 3odesic's servers,
 
 Agreed on 2026-12-24. Each step goes on its own branch.
 
-1. **`threo` on PyPI.** Anyone can `pip install threo`, and what they make opens in the browser.
+1. **`threo` on PyPI** (done). Anyone can `pip install threo`, and `threo` opens the app on their own Python.
 2. **Share links.** Publishing a read-only copy of a graph at a link that opens straight into it.
 3. **Accounts and cloud save.** Easy sign-in, graphs saved to an account, and share links their owner can update.
 4. **3D:** a three.js renderer, `threo.plot3d`, surfaces and orbit controls, on the same scene protocol.
@@ -79,7 +81,8 @@ The AI gateway needs accounts (to meter use and charge for it), so it comes afte
   - agents whose tools are the graph itself: read cells and values, edit or add cells, move sliders, look at the rendered graph. Their edits appear live, can be undone, and need approval at first.
   - Because cells re-run as you type, AI calls must never fire on every keystroke: results are cached by prompt, inputs and model, calls run only when asked for, and each shows its cost.
 - **AI credits and multiple model providers** (see Decisions).
-- **Hosted compute** for work the browser can't do: PyTorch, TensorFlow and JAX, GPUs, more than about 4 GB of memory, several cores (see layer 3 above). The kernel already talks to the app through messages, so a server-side kernel running the same `kernel.py` can stand in for the in-browser one.
+- **Hosted compute** for work the browser can't do: PyTorch, TensorFlow and JAX, GPUs, more than about 4 GB of memory, several cores (see layer 3 above). The `threo` command already runs `kernel.py` outside the browser, behind a WebSocket, so a hosted kernel can use the same channel. It will need its own sign-in and sandboxing in place of the local token.
 - **Show matplotlib figures in cells** (not wired up yet).
 - **Packages:** an explicit `threo.install("name")` for pure-Python packages from PyPI (never automatic, so a typo can't pull in the wrong package), and a per-graph package list saved in the file so shared graphs load the same versions.
 - **Tables**, as in Desmos.
+- **The `threo` command, next:** reload a graph or script when it changes on disk, so people can edit in their own editor beside the graph; read and write the folder's data files from the page (drop a CSV in); and show which packages are installed in the Python it runs on.

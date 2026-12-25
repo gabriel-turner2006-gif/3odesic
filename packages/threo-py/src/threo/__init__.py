@@ -125,7 +125,7 @@ from .stats import (
 )
 from .style import COLORS, hsv, rgb
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 
 def min(*values):  # noqa: A001 - Desmos name

@@ -1,10 +1,24 @@
 # threo
 
-Desmos-style math, data and plotting for Python. `threo` is the standard library of [3odesic](https://3odesic.com), a live graphing workspace where every cell is real Python.
+Desmos-style math, data and plotting for Python. `threo` is the standard library of [3odesic](https://3odesic.com), a live graphing workspace where every cell is real Python, and the command that runs 3odesic on your own computer.
 
 ```sh
 pip install threo
+threo
 ```
+
+`threo` opens 3odesic in your browser, with its cells running on this Python. Type code and it draws as you type: sliders, animation and draggable points re-run the cells that depend on them. Anything installed alongside `threo` can be imported, PyTorch and GPUs included, and graphs are saved as `.3o.json` files in the folder you ran it from.
+
+```sh
+threo                  # a new graph in this folder (saved as untitled.3o.json once you change it)
+threo orbits.3o.json   # open a graph, or start one with that name
+threo script.py        # open a script as cells (saved as script.3o.json; the script isn't changed)
+threo --no-browser     # print the address instead of opening a browser
+```
+
+The server listens only on 127.0.0.1, and its address carries a random token that changes each time it starts, so websites you visit and other users of this computer can't use it. Cells can do anything Python can on your computer, so open only graphs and scripts you trust. Press Ctrl+C in the terminal to stop.
+
+## In scripts and notebooks
 
 ```python
 import threo
@@ -19,9 +33,7 @@ threo.plot(lambda x: threo.sin(3 * x) / x)
 threo.plot(lambda x, y: x**2 + 3 * y**4 == 2)   # an equation in x and y
 ```
 
-Run this as a script and the graph opens in your browser when the script ends. In Jupyter it shows inline. The graph uses the same renderer as 3odesic, bundled in the package, so it works offline. You can pan, zoom and drag points, but nothing re-runs: the graph is a snapshot of what the script drew. Set `THREO_AUTOSHOW=0` to stop it opening at exit, and call `threo.show()` yourself.
-
-For graphs that update as you type, with sliders, animation and draggable points that re-run your code, open [3odesic.com](https://3odesic.com). It runs Python in the browser with `threo` already imported. A local version of the app that runs on your own Python is next for this package.
+Run this as a script and the graph opens in your browser when the script ends. In Jupyter it shows inline. The graph uses the same renderer as 3odesic, bundled in the package, so it works offline. You can pan, zoom and drag points, but nothing re-runs: the graph is a snapshot of what the script drew. Set `THREO_AUTOSHOW=0` to stop it opening at exit, and call `threo.show()` yourself. For graphs that update as you type, run the `threo` command, or open [3odesic.com](https://3odesic.com), which runs Python in the browser with nothing to install.
 
 ## What's in it
 

@@ -52,6 +52,15 @@ export function emptyDoc(): GraphDoc {
   };
 }
 
+/** A graph made from a script's parts (split at `# %%` markers or statements). */
+export function docFromScript(title: string, parts: string[]): GraphDoc {
+  const doc = emptyDoc();
+  doc.title = title;
+  doc.cells = parts.map((p) => cell(p.replace(/^# %%[^\n]*\n?/, '')));
+  if (!doc.cells.length) doc.cells = [cell('')];
+  return doc;
+}
+
 /** `[xmin, xmax, ymin, ymax]` with finite numbers and a positive width and height. */
 function validViewport(v: unknown): v is [number, number, number, number] {
   return Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n)) && v[1] > v[0] && v[3] > v[2];

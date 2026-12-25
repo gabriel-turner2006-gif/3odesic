@@ -6,7 +6,8 @@ import { useFlip } from './layout';
 import { bridge } from './state/bridge';
 import { emptyDoc, newSeed } from './state/doc';
 import { EXAMPLES } from './state/examples';
-import { exportPython, openFile, saveFile } from './state/persistence';
+import { LOCAL, server, useLocalFile, type FolderFile } from './local';
+import { exportPython, newLocal, openFile, openLocal, saveFile, saveLocal } from './state/persistence';
 import { useStore } from './state/store';
 
 function Popover({ button, children, className }: { button: (open: boolean, toggle: () => void) => ReactNode; children: (close: () => void) => ReactNode; className?: string }) {
@@ -43,8 +44,8 @@ function KernelStatus() {
   const k = useStore((s) => s.kernel);
   if (k.status === 'error') {
     return (
-      <span className="status error" title={k.error}>
-        <I.Warning /> <span className="label">Python failed to start</span>
+      <span className="status error" title={k.error} data-testid="kernel-error">
+        <I.Warning /> <span className="label">{LOCAL ? 'Not connected' : 'Python failed to start'}</span>
       </span>
     );
   }
@@ -65,7 +66,17 @@ function KernelStatus() {
   const running = k.busy || k.active > 0;
   return (
     <span className="status-group">
-      <span className={'status' + (running ? ' busy' : '')} data-testid="kernel-status" title={bridge.kernel.isolated ? '' : 'Runaway code is stopped by restarting Python (this page is not cross-origin isolated)'}>
+      <span
+        className={'status' + (running ? ' busy' : '')}
+        data-testid="kernel-status"
+        title={
+          LOCAL
+            ? `Cells run on this computer's Python: ${k.executable ?? ''}`
+            : bridge.kernel.isolated
+              ? ''
+              : 'Runaway code is stopped by restarting Python (this page is not cross-origin isolated)'
+        }
+      >
         {k.busy ? <span className="spinner" /> : <span className="ok-dot" />}
         <span className="label">{k.busy ? 'running' : k.active > 0 ? `${k.active} running` : `Python ${k.python ?? ''}`}</span>
       </span>
@@ -123,6 +134,112 @@ export function GraphTools() {
   );
 }
 
+function failed(what: string) {
+  return (e: unknown) => alert(`${what}: ${(e as Error).message}`);
+}
+
+/** The local app's menu: graphs are files in the folder `threo` was started in. */
+function LocalMenu({ close }: { close: () => void }) {
+  const [files, setFiles] = useState<FolderFile[] | null>(null);
+  const folder = useLocalFile((s) => s.file?.folder ?? '');
+  if (files) {
+    return (
+      <>
+        <div className="menu-sep first" title={folder}>
+          In {folder.split(/[\\/]/).pop() || folder}
+        </div>
+        {files.map((f) => (
+          <button
+            key={f.name}
+            className={f.current ? 'current' : ''}
+            disabled={f.current}
+            onClick={() => {
+              void openLocal(f.name).catch(failed(`Couldn't open ${f.name}`));
+              close();
+            }}
+          >
+            {f.kind === 'script' ? <I.Code /> : <I.Graph />} {f.name}
+          </button>
+        ))}
+        {files.length ? null : <div className="menu-empty">No graphs or scripts here yet</div>}
+      </>
+    );
+  }
+  return (
+    <>
+      <button
+        onClick={() => {
+          void newLocal('untitled').catch(failed("Couldn't start a graph"));
+          close();
+        }}
+      >
+        New graph
+      </button>
+      <button data-testid="open-local" onClick={() => void server.files().then((r) => setFiles(r.files), failed("Couldn't list the folder"))}>
+        Open…
+      </button>
+      <button
+        onClick={() => {
+          void saveLocal();
+          close();
+        }}
+      >
+        Save <kbd>⌘S</kbd>
+      </button>
+      <button
+        onClick={() => {
+          saveFile();
+          close();
+        }}
+      >
+        Download a copy
+      </button>
+      <button
+        data-testid="export-py"
+        onClick={() => {
+          void exportPython();
+          close();
+        }}
+      >
+        Export Python (.py)
+      </button>
+      <div className="menu-sep">Examples</div>
+      {EXAMPLES.map((ex) => (
+        <button
+          key={ex.name}
+          onClick={() => {
+            void newLocal(ex.name, ex.make()).catch(failed(`Couldn't open ${ex.name}`));
+            close();
+          }}
+        >
+          {ex.name}
+        </button>
+      ))}
+    </>
+  );
+}
+
+/** The local app: which file the graph is saved in, and whether it's saved. */
+function FileChip() {
+  const f = useLocalFile((s) => s.file);
+  if (!f) return null;
+  const state = f.error
+    ? `Not saved: ${f.error}`
+    : f.saving
+      ? 'Saving…'
+      : f.exists
+        ? 'Saved'
+        : f.source
+          ? `Made from ${f.source}. Saved here once you change it.`
+          : 'Saved here once you change it.';
+  return (
+    <span className={'file-chip' + (f.error ? ' error' : '')} title={`${f.folder}\n${f.name}\n${state}`} data-testid="file-chip" data-saved={f.exists && !f.saving && !f.error}>
+      {f.error ? <I.Warning /> : null}
+      {f.name}
+    </span>
+  );
+}
+
 export function TopBar({ stacked }: { stacked: boolean }) {
   const title = useStore((s) => s.doc.title);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -132,8 +249,9 @@ export function TopBar({ stacked }: { stacked: boolean }) {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key === 's') {
         e.preventDefault();
-        saveFile();
-      } else if (mod && e.key === 'o') {
+        if (LOCAL) void saveLocal();
+        else saveFile();
+      } else if (mod && e.key === 'o' && !LOCAL) {
         e.preventDefault();
         fileInput.current?.click();
       } else if (mod && e.key === '.') {
@@ -159,7 +277,10 @@ export function TopBar({ stacked }: { stacked: boolean }) {
           </button>
         )}
       >
-        {(close) => (
+        {(close) =>
+          LOCAL ? (
+            <LocalMenu close={close} />
+          ) : (
           <>
             <button
               onClick={() => {
@@ -207,7 +328,8 @@ export function TopBar({ stacked }: { stacked: boolean }) {
               </button>
             ))}
           </>
-        )}
+          )
+        }
       </Popover>
       <input
         className="title"
@@ -216,6 +338,7 @@ export function TopBar({ stacked }: { stacked: boolean }) {
         onChange={(e) => useStore.getState().setTitle(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       />
+      {LOCAL ? <FileChip /> : null}
       <div className="spacer" />
       <KernelStatus />
       <button className="ref-open" title="Every threo function, with examples" onClick={() => useStore.getState().openReference()} data-testid="open-reference">

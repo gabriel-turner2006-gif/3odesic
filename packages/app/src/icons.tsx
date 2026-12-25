@@ -103,6 +103,13 @@ export const Code = () => (
     <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
   </Icon>
 );
+/** A graph file: axes and a curve. */
+export const Graph = () => (
+  <Icon>
+    <path d="M4 3v17h17" />
+    <path d="M7 15c2.5-7 5-7 7.5-2.5S18 16 20 9" />
+  </Icon>
+);
 export const Menu = () => (
   <Icon>
     <path d="M4 6h16M4 12h16M4 18h16" />
