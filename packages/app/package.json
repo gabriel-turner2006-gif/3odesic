@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/fetch-pyodide.mjs --if-missing && vite",
     "build": "node scripts/fetch-pyodide.mjs --if-missing && pnpm typecheck && vite build",
+    "build:local": "pnpm typecheck && vite build --mode localapp",
     "preview": "vite preview --port 4173 --strictPort",
     "fetch-pyodide": "node scripts/fetch-pyodide.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",

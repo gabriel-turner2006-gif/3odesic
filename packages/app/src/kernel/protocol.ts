@@ -121,7 +121,8 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: 'boot'; stage: string }
-  | { type: 'ready'; python: string }
+  /** `executable`: the local app says which Python it runs on. */
+  | { type: 'ready'; python: string; executable?: string }
   /** The threo reference, sent just after the first run (it isn't needed to draw). */
   | { type: 'manifest'; manifest: ApiEntry[]; categories: ApiCategory[] }
   | { type: 'boot-error'; error: string }

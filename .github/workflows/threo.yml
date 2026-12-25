@@ -10,9 +10,10 @@ on:
   push:
     branches: [main]
     tags: ["threo-v*"]
-    paths: ["packages/threo-py/**", ".github/workflows/threo.yml"]
+    # the package includes the local app, built from packages/app
+    paths: ["packages/threo-py/**", "packages/app/**", "packages/renderer/**", "protocol/**", "pnpm-lock.yaml", ".github/workflows/threo.yml"]
   pull_request:
-    paths: ["packages/threo-py/**", ".github/workflows/threo.yml"]
+    paths: ["packages/threo-py/**", "packages/app/**", "packages/renderer/**", "protocol/**", "pnpm-lock.yaml", ".github/workflows/threo.yml"]
 
 permissions:
   contents: read
@@ -48,6 +49,17 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # the `threo` command serves the 3odesic app, built into src/threo/_app
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build the local app
+        working-directory: .
+        run: |
+          pnpm install --frozen-lockfile --filter "@3odesic/app..."
+          pnpm --filter @3odesic/app build:local
       - name: Check that the tag matches the package version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -64,9 +76,14 @@ jobs:
         run: >
           uv run --isolated --no-project --with "$(ls "$GITHUB_WORKSPACE"/packages/threo-py/dist/*.whl)"
           python -c "import threo, importlib.metadata as md; from threo.backends.html import render_html;
+          from threo.local.cli import app_dir;
           assert threo.__version__ == md.version('threo'), 'threo.__version__ does not match pyproject.toml';
           threo.plot(threo.pointarray([1, 2], [3, 4])); threo.plot(lambda x: x**2);
-          assert 'ThreoRenderer' in render_html(); print('threo', threo.__version__, 'ok')"
+          assert 'ThreoRenderer' in render_html(); assert (app_dir() / 'index.html').is_file(), 'the app is missing';
+          print('threo', threo.__version__, 'ok')"
+      - name: Check that the threo command runs from the wheel
+        working-directory: ${{ runner.temp }}
+        run: uv run --isolated --no-project --with "$(ls "$GITHUB_WORKSPACE"/packages/threo-py/dist/*.whl)" threo --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist

@@ -1,6 +1,7 @@
 import { get, set } from 'idb-keyval';
 import { bridge } from './bridge';
-import { cell, emptyDoc, parseDoc, toPython, type GraphDoc } from './doc';
+import { server, useLocalFile, type FileInfo } from '../local';
+import { docFromScript, emptyDoc, parseDoc, toPython, type GraphDoc } from './doc';
 import { useStore } from './store';
 
 const KEY = '3o:current';
@@ -72,12 +73,93 @@ export async function openFile(file: File): Promise<void> {
     } catch {
       parts = [text];
     }
-    const doc = emptyDoc();
-    doc.title = file.name.replace(/\.py$/, '');
-    doc.cells = parts.map((p) => cell(p.replace(/^# %%[^\n]*\n?/, '')));
-    if (!doc.cells.length) doc.cells = [cell('')];
-    useStore.getState().setDoc(doc);
+    useStore.getState().setDoc(docFromScript(file.name.replace(/\.py$/, ''), parts));
     return;
   }
   useStore.getState().setDoc(parseDoc(text));
 }
+
+// -- the local app: the graph is a file in a folder, saved as it changes ----------------------
+
+/** The document as last loaded from or saved to the file: unchanged documents aren't written. */
+let lastSaved = '';
+
+/** What counts as a change. Before a graph's first save, moving the view doesn't: the graph
+ * fits its view when it opens, and that alone shouldn't create a file. */
+function saveKey(doc: GraphDoc, exists: boolean): string {
+  return JSON.stringify(exists ? doc : { ...doc, viewport: null });
+}
+let saving: Promise<void> | null = null;
+let again = false;
+
+/** The document a file holds (or starts as): its graph, a script's cells, or a new graph. */
+export function docFromInfo(info: FileInfo): GraphDoc {
+  if (info.doc) return parseDoc(JSON.stringify(info.doc));
+  if (info.cells) return docFromScript(info.title, info.cells);
+  const doc = emptyDoc();
+  if (info.title !== 'untitled' && !/^untitled-\d+$/.test(info.title)) doc.title = info.title;
+  return doc;
+}
+
+/** Show a file's graph (it isn't written until it changes). */
+function show(info: FileInfo, doc: GraphDoc = docFromInfo(info)): void {
+  lastSaved = saveKey(doc, info.exists);
+  useLocalFile.getState().set({ name: info.name, folder: info.folder, exists: info.exists, source: info.source, error: null });
+  document.title = `${info.name} · 3odesic`;
+  useStore.getState().setDoc(doc);
+}
+
+/** Write the graph to its file if it changed since it was loaded or last saved. */
+export function saveLocal(): Promise<void> {
+  if (saving) {
+    again = true;
+    return saving;
+  }
+  saving = (async () => {
+    do {
+      again = false;
+      const doc = useStore.getState().doc;
+      const exists = useLocalFile.getState().file?.exists ?? false;
+      if (saveKey(doc, exists) === lastSaved) continue;
+      useLocalFile.getState().set({ saving: true });
+      try {
+        const out = await server.save(doc);
+        lastSaved = saveKey(doc, true);
+        useLocalFile.getState().set({ exists: out.exists, source: null, saving: false, error: null });
+      } catch (e) {
+        useLocalFile.getState().set({ saving: false, error: (e as Error).message });
+        break;
+      }
+    } while (again);
+  })().finally(() => {
+    saving = null;
+  });
+  return saving;
+}
+
+/** Load the file the `threo` command opened, and save changes to it. */
+export async function startLocal(): Promise<void> {
+  show(await server.doc());
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  useStore.subscribe((s, prev) => {
+    if (s.doc === prev.doc) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void saveLocal(), 400);
+  });
+  // a last save when the tab closes (best effort: the request may not finish)
+  window.addEventListener('pagehide', () => void saveLocal());
+}
+
+/** Switch to another graph or script in the folder (after saving this one). */
+export async function openLocal(name: string): Promise<void> {
+  await saveLocal();
+  show(await server.open(name));
+}
+
+/** Start a new graph file (named after `stem`), holding `doc` or an empty graph. */
+export async function newLocal(stem: string, doc?: GraphDoc): Promise<void> {
+  await saveLocal();
+  const info = await server.create(stem);
+  show(info, doc);
+}
+

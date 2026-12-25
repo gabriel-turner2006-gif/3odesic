@@ -11,3 +11,5 @@ packages/app/playwright-report/
 .DS_Store
 *.tsbuildinfo
 .wrangler/
+# the local app's build, served by the threo command (packaged into the wheel)
+packages/threo-py/src/threo/_app/

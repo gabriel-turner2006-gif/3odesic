@@ -5,6 +5,7 @@
  * handed to the kernel one at a time.
  */
 import threoSources from 'virtual:threo-sources';
+import { hydrate } from './hydrate';
 import type { FromWorker, KernelMsg, SyncCell, ToWorker } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -91,22 +92,7 @@ _3o_kernel = Kernel(emit=_3o_emit, seed=${Math.floor(seed)}, on_cell_start=_3o_c
 /** Called from Python with the update JSON and a list of raw array buffers. */
 function emit(text: string, bufs: PyProxy) {
   const raw = (bufs.toJs() as Uint8Array[]).map((u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer);
-  const hydrate = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(hydrate);
-    if (v && typeof v === 'object') {
-      const o = v as Record<string, unknown>;
-      if ('$buf' in o) {
-        const b = raw[o.$buf as number];
-        return o.dtype === 'u8' ? new Uint8Array(b) : new Float64Array(b);
-      }
-      const out: Record<string, unknown> = {};
-      for (const k in o) out[k] = hydrate(o[k]);
-      return out;
-    }
-    return v;
-  };
-  const update = hydrate(JSON.parse(text));
-  post({ type: 'update', update: update as never }, raw);
+  post({ type: 'update', update: hydrate(JSON.parse(text), raw) as never }, raw);
 }
 
 function enqueue(m: KernelMsg) {

@@ -21,8 +21,8 @@ export class Bridge {
     this.kernel = new KernelClient(
       {
         onBoot: (stage) => useStore.getState().setKernel({ status: 'booting', stage }),
-        onReady: (python) => {
-          useStore.getState().setKernel({ status: 'ready', stage: 'Ready', python });
+        onReady: (python, executable) => {
+          useStore.getState().setKernel({ status: 'ready', stage: 'Ready', python, executable });
           const g = this.graph;
           if (g) this.sendViewport(g.getViewport());
           this.lastSync = '';
