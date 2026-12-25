@@ -52,10 +52,20 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
      "that uses them. (A cell that is just `name = 3` gets a slider by itself.)",
      ["slider", "button", "state", "Slider", "Button", "State"]),
     ("Animation and events", "Things that happen over time or when you interact with the graph.",
-     ["loop", "frame", "sleep", "on_drag", "on_click"]),
-    ("Neural networks", "`threo.nn`: small networks you can watch learn. Train inside a "
-     "`@threo.loop` and the graph animates as the network learns.",
-     ["nn", "nn.MLP", "nn.Linear", "nn.Sequential", "nn.Tanh", "nn.ReLU", "nn.Sigmoid", "nn.Module",
+     ["loop", "frame", "sleep", "on_drag", "on_click", "on_key", "keydown"]),
+    ("Handwriting", "Write on the graph with the pen, and read what was written with a network "
+     "that comes with threo.",
+     ["ink", "Ink", "model", "Model"]),
+    ("Files", "Drop a file onto the graph (or add it from the ☰ menu) and cells open it by name, like "
+     "any file: `open(\"notes.txt\")`, `pd.read_csv(\"data.csv\")`, `np.load(\"data.npz\")`. The graph keeps "
+     "its files, and any file a cell writes, such as `net.save(\"model.npz\")`.",
+     ["fetch"]),
+    ("Neural networks", "`threo.nn`: a tiny neural-network library you can watch learn. "
+     "`threo.nn.fit` trains a network on your data live, or write the training step yourself in a "
+     "`@threo.loop`; either way the graph animates as it learns.",
+     ["nn", "nn.fit", "nn.Training", "nn.MLP", "nn.Linear", "nn.Sequential", "nn.Tanh", "nn.ReLU",
+      "nn.Sigmoid", "nn.Module",
+      "nn.Conv2d", "nn.MaxPool2d", "nn.Flatten",
       "nn.Adam", "nn.SGD", "nn.mse", "nn.bce", "nn.cross_entropy", "nn.accuracy", "nn.labeled",
       "nn.grad", "nn.Tensor", "nn.tensor", "nn.no_grad", "nn.tanh", "nn.relu", "nn.sigmoid",
       "nn.softmax"]),
@@ -106,7 +116,7 @@ SIGNATURES: dict[str, str] = {
     "round": "(x, digits=0)",
     **{n: "" for n in ("Plot", "Fit", "Fn", "Slider", "State", "Button", "Distribution", "Point",
                        "PointArray", "Segment", "Line", "Ray", "Vector", "Polygon", "Circle",
-                       "nn.Module", "nn.Tensor")},
+                       "nn.Module", "nn.Tensor", "Ink", "Model")},
 }
 
 # Properties and methods of the types, as you would write them, with what each one does
@@ -228,6 +238,45 @@ MEMBERS: dict[str, list[tuple[str, str]]] = {
         (".num_params", "How many numbers it learns."),
         (".reset()", "Start over from fresh random weights."),
         (".forward(x)", "What a subclass defines: how it turns input into output."),
+        (".save(path)", "Write the weights to a .npz file."),
+        (".load(path)", "Read weights written by `save` into a network built the same way."),
+        (".state_dict()", "Every weight by name, as plain arrays."),
+        (".load_state_dict(weights)", "Set every weight from a dict like the one `state_dict` gives."),
+    ],
+    "Ink": [
+        ("ink[i]", "Stroke i, as points."),
+        ("len(ink)", "How many strokes have been drawn."),
+        (".letters()", "The strokes grouped into letters, left to right: strokes that overlap from "
+                       "side to side make one letter, so the dot of an i joins it."),
+        (".image(size=28)", "The strokes drawn as a size × size picture (0 is paper, 1 is ink): what "
+                            "a network reads."),
+        (".bounds", "(xmin, xmax, ymin, ymax) around every stroke."),
+        (".add(points)", "Add a stroke, as drawing one does."),
+        (".undo()", "Remove the last stroke."),
+        (".clear()", "Remove every stroke."),
+    ],
+    "Model": [
+        ("reader(letter)", "Probabilities for one letter (an `Ink` or a 28 × 28 picture), one for each "
+                           "of `labels`."),
+        (".read(ink)", "The word written in `ink`."),
+        (".guess(ink)", "Each letter written in `ink` with how sure the network is, shown as `H 97%`: "
+                        "what `read` reads. Each unpacks as `letter, p`."),
+        (".labels", "What each output means: a–z, A–Z and 0–9 for \"letters\"."),
+        (".net", "The network itself, a `threo.nn` model."),
+    ],
+    "nn.Training": [
+        (".loss", "The average loss over the last pass through the data."),
+        (".accuracy", "For labels: the fraction it got right over the last pass through the data "
+                      "(None when it learns numbers)."),
+        (".losses", "The loss after every step: the whole history."),
+        (".curve", "The losses against epochs, as (epoch, loss) rows: "
+                   "`threo.plot(training.curve, connect=True)`."),
+        (".epoch", "How many passes through the data so far."),
+        (".predict(x)", "The network's answer for `x`, in the data's own labels."),
+        (".probabilities(x)", "How sure it is of each class, in the order of `.classes`."),
+        (".classes", "The labels it learned, sorted (None when they were already class numbers)."),
+        (".run(epochs)", "Train for `epochs` more passes right away."),
+        (".done", "Whether it has trained the `epochs` it was asked for."),
     ],
     "nn.Adam": [
         (".step(loss)", "One training step: work out gradients from `loss` and update the weights. "
@@ -263,6 +312,8 @@ MEMBER_ATTRS: dict[str, dict[str, str]] = {
     "Fn": {"f(x)": "__call__", "f + g, f * 2, f**2, -f": "__add__", "threo.sin(f)": "__array_ufunc__",
            "f @ g": "__matmul__"},
     "nn.Module": {"net(x)": "__call__"},
+    "Ink": {"ink[i]": "__getitem__", "len(ink)": "__len__"},
+    "Model": {"reader(letter)": "__call__"},
     "nn.Tensor": {".sum(), .mean()": "mean", ".reshape(…), .T": "reshape",
                   ".exp(), .log(), .sqrt(), .sin(), .cos(), .tanh(), .relu(), .sigmoid()": "sigmoid"},
     "Distribution": {".cdf(a, b)": "cdf"},
@@ -445,6 +496,14 @@ EXAMPLES: dict[str, list[str]] = {
                 "def snap(i, x, y):\n    A.set(round(x), round(y))  # snaps to whole numbers"],
     "on_click": ["clicks = threo.pointarray([])\nthreo.plot(clicks, color=\"red\")\n\n@threo.on_click\n"
                  "def add(x, y):\n    clicks.append((x, y))  # click empty space on the graph"],
+    "fetch": ["iris_file = threo.fetch(\"https://raw.githubusercontent.com/mwaskom/seaborn-data/master/iris.csv\")",
+              "rows = open(iris_file).read().splitlines()"],
+    "on_key": ["dot = threo.point(0, 0)\nthreo.plot(dot, size=14)\n\n@threo.on_key(\"space\")\n"
+               "def jump():\n    dot.y += 1  # click the graph, then press space"],
+    "keydown": ["ship = threo.point(0, 0)\nthreo.plot(ship, size=16, color=\"blue\")\n\n@threo.loop\n"
+                "def steer(dt):  # click the graph, then hold the arrow keys\n"
+                "    ship.x += 4 * dt * (threo.keydown(\"right\") - threo.keydown(\"left\"))\n"
+                "    ship.y += 4 * dt * (threo.keydown(\"up\") - threo.keydown(\"down\"))"],
     # Neural networks
     "nn": [
         "A = threo.pointarray([(0, 0), (0.6, 0.3), (-0.4, 0.5), (0.1, -0.6)])\n"
@@ -454,7 +513,27 @@ EXAMPLES: dict[str, list[str]] = {
         "@threo.loop(fps=30)\ndef train():\n    opt.step(threo.nn.bce(net(X), y))",
         "threo.plot(net, color=\"blue\")\nthreo.plot(A, color=\"orange\")\nthreo.plot(B, color=\"blue\")",
     ],
+    "nn.fit": [
+        "A = threo.pointarray([(0, 0), (0.6, 0.3), (-0.4, 0.5), (0.1, -0.6)])\n"
+        "B = threo.pointarray([(2, 0.5), (-1.8, 1.2), (0.3, 2), (-0.5, -2), (1.6, -1.4)])\n"
+        "X, y = threo.nn.labeled(A, B)",
+        "net = threo.nn.MLP([2, 8, 8, 1])\ntraining = threo.nn.fit(net, X, y, lr=0.05)",
+        "threo.plot(net, color=\"blue\")\nthreo.plot(A, color=\"orange\")\nthreo.plot(B, color=\"blue\")",
+        "training.accuracy  # drag a point: it keeps learning",
+    ],
+    "nn.Training": [
+        "X = [[1, 1], [2, 1], [-1, -2], [-2, -1]]\ny = [\"cat\", \"cat\", \"dog\", \"dog\"]\n"
+        "net = threo.nn.MLP([2, 8, 2])  # one output per label\n"
+        "training = threo.nn.fit(net, X, y, epochs=100)",
+        "training.predict([1.5, 2])",
+        "threo.plot(training.curve, connect=True)",
+    ],
     "nn.MLP": ["threo.nn.MLP([2, 16, 16, 1])"],
+    "nn.Conv2d": ["conv = threo.nn.Conv2d(1, 4, 3, padding=1)  # 4 filters, 3×3\n"
+                  "out = conv(threo.unirandom(64).reshape(8, 8))\nout.shape  # 1 image, 4 channels, 8×8"],
+    "nn.MaxPool2d": ["threo.nn.MaxPool2d(2)(threo.seq(1, 16).reshape(4, 4))"],
+    "nn.Flatten": ["net = threo.nn.Sequential(threo.nn.Conv2d(1, 2, 3), threo.nn.Flatten(), "
+                   "threo.nn.Linear(2 * 6 * 6, 10))\nnet(threo.unirandom(64).reshape(8, 8)).shape"],
     "nn.Linear": ["layer = threo.nn.Linear(2, 3)\nlayer([[1.0, 2.0]])"],
     "nn.Sequential": ["threo.nn.Sequential(threo.nn.Linear(1, 8), threo.nn.ReLU(), threo.nn.Linear(8, 1))"],
     "nn.Tanh": ["threo.nn.Tanh()([-2.0, 0.0, 2.0])"],
@@ -480,4 +559,13 @@ EXAMPLES: dict[str, list[str]] = {
     "nn.relu": ["threo.nn.relu([-1.0, 0.0, 1.0])"],
     "nn.sigmoid": ["threo.nn.sigmoid([-1.0, 0.0, 1.0])"],
     "nn.softmax": ["threo.nn.softmax([1.0, 2.0, 3.0])"],
+    # Handwriting
+    "ink": ["ink = threo.ink()\nthreo.button(\"clear\", ink.clear)", "n = len(ink)  # draw on the graph"],
+    "Ink": ["ink = threo.ink([[(0, 0), (0, 2)], [(1, 0), (1, 2)], [(1.5, 0), (2, 2)]])",
+            "parts = [len(letter) for letter in ink.letters()]"],
+    "model": ["reader = threo.model(\"letters\")", "ink = threo.ink()",
+              "word = reader.read(ink)  # write on the graph"],
+    "Model": ["reader = threo.model(\"letters\")",
+              "ink = threo.ink([[(0, 0), (0, 2)], [(0, 0), (1, 0)]])  # an L",
+              "p = reader(ink)\nbest = reader.labels[p.argmax()]"],
 }

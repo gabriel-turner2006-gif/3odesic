@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import base64
 import builtins
 import copy
 import heapq
@@ -30,6 +31,7 @@ import io
 import json
 import linecache
 import math
+import os
 import re
 import symtable
 import sys
@@ -51,7 +53,17 @@ from .controls import Slider, Widget
 
 OUT = "_3o_out_"
 BLOCKING = {"error", "waiting", "timeout", "interrupted", "syntax"}
-LIMITED_ORIGINS = {"typing", "drag", "widget", "slider", "load", "viewport"}
+# Files a graph can keep (in the browser): plain names, nothing hidden, up to 25 MB each.
+MAX_FILE_BYTES = 25 * 1024 * 1024
+_FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_ .()+-]{0,119}")
+
+
+def file_name_ok(name: Any) -> bool:
+    """A name a graph's file can have: no folders, nothing hidden."""
+    return isinstance(name, str) and bool(_FILE_NAME.fullmatch(name)) and name not in (".", "..")
+
+
+LIMITED_ORIGINS = {"typing", "drag", "widget", "slider", "load", "viewport", "ink", "key"}
 _MISSING = object()
 
 
@@ -350,8 +362,15 @@ class _StdoutRouter(io.TextIOBase):
 
 class Kernel:
     def __init__(self, emit: Callable[[str, list], Any] | None = None, *, capture_stdout: bool = True,
-                 seed: int | None = None, on_cell_start: Callable[[str], Any] | None = None):
+                 seed: int | None = None, on_cell_start: Callable[[str], Any] | None = None,
+                 watch_files: bool = False):
         self.emit = emit or (lambda _json, _bufs: None)
+        # In the browser the graph keeps its files: what the cells write in the working folder is
+        # sent back with each update. (On a computer the folder itself keeps them.)
+        self.watch_files = watch_files
+        self._files: dict[str, tuple[int, int]] = {}  # name: (mtime, size) the graph has
+        self._file_sent: dict[str, float] = {}
+        self._file_rescan: Any = None
         self.on_cell_start = on_cell_start
         self.cells: dict[str, Cell] = {}
         self.order: list[str] = []
@@ -420,6 +439,12 @@ class Kernel:
                     await self._widget(msg)
                 elif kind == "click":
                     await self._click(float(msg["x"]), float(msg["y"]))
+                elif kind == "ink":
+                    await self._ink(msg)
+                elif kind == "key":
+                    await self._key(msg)
+                elif kind == "files":
+                    await self._files_msg(msg)
                 elif kind == "loop":
                     await self._loop_msg(msg)
                 elif kind == "stop":
@@ -562,6 +587,17 @@ class Kernel:
             out.add(cid)
             stack.extend(d for d in G.dependents.get(cid, ()) if d not in skip)
         return out
+
+    def _follows(self, cid: str) -> set[int] | None:
+        """For a cell whose only machinery is loops that follow objects (``loop.follows``), the
+        ids of those objects; else None."""
+        c = self.cells.get(cid)
+        lps = [self.loops.get(i) for i in c.loops] if c is not None else []
+        if not lps or any(lp is None or getattr(lp, "follows", None) is None for lp in lps):
+            return None
+        if any(h.owner == cid for h in self.handlers) or c.widgets:
+            return None
+        return {id(o) for lp in lps for o in lp.follows}
 
     def _is_machinery(self, cid: str) -> bool:
         """Cells that set up loops, event handlers, buttons or are still running asynchronously.
@@ -998,7 +1034,12 @@ class Kernel:
         for d in definers:
             roots |= G.dependents.get(d, set())
         skip = {cid for cid in G.deps if self._is_machinery(cid)}
-        targets = self._closure(roots, G, skip) - definers
+        # a cell whose loop copied its inputs when it started (threo.nn.fit) re-runs when they
+        # change, but not for what its own loop changes (the network it trains)
+        soft = {cid: own for cid in skip if (own := self._follows(cid)) is not None}
+        roots = {r for r in roots
+                 if r not in soft or any(n in self.cells[r].refs and id(self.g.get(n)) not in soft[r] for n in names)}
+        targets = self._closure(roots, G, skip - set(soft)) - definers
         if not targets:
             self._refresh_seen()
             return
@@ -1053,6 +1094,113 @@ class Kernel:
             if hd.kind == "drag" and (hd.target is src or (parent is not None and hd.target is parent)):
                 self._invoke(hd.owner, hd.fn, (idx, x, y))
         await self._propagate("drag")
+
+    async def _ink(self, msg: dict) -> None:
+        """A stroke drawn with the pen: add it to the ink that is drawn as plot ``id``."""
+        from .ink import Ink
+
+        h = RT.scene.get(str(msg.get("id")))
+        if h is None or not isinstance(h.source, Ink):
+            return
+        xs = np.asarray(msg.get("xs") or [], dtype=float)
+        ys = np.asarray(msg.get("ys") or [], dtype=float)
+        if len(xs) and len(xs) == len(ys):
+            h.source.add(np.column_stack([xs, ys]))
+        await self._propagate("ink")
+
+    async def _files_msg(self, msg: dict) -> None:
+        """Files added to or removed from the graph: written to (or deleted from) the working
+        folder, where cells read them by name. ``keep`` leaves files that are already there alone
+        (opening a graph on a computer doesn't overwrite the folder's files). Cells that mention a
+        file by name re-run."""
+        changed = []
+        for name, data in (msg.get("files") or {}).items():
+            if not file_name_ok(name):
+                continue
+            if not isinstance(data, str):  # None (JavaScript's null arrives in Pyodide as JsNull)
+                try:
+                    os.remove(name)
+                except OSError:
+                    pass
+                self._files.pop(name, None)
+            else:
+                if msg.get("keep") and os.path.exists(name):
+                    continue
+                raw = base64.b64decode(data)  # before opening, which empties the file
+                with open(name, "wb") as f:
+                    f.write(raw)
+                st = os.stat(name)
+                self._files[name] = (st.st_mtime_ns, st.st_size)
+            changed.append(name)
+        ids = {c.id for c in self._code_cells() if any(n in c.code for n in changed)}
+        if ids:
+            await self._run_roots(ids, "files")
+
+    def _scan_files(self) -> dict[str, str | None]:
+        """Files the cells wrote, changed or deleted in the working folder since the last look,
+        as base64 (None: deleted). A file that keeps changing (saved every frame of a loop) is sent
+        at most once a second."""
+        out: dict[str, str | None] = {}
+        now = time.monotonic()
+        seen = set()
+        try:
+            entries = [e for e in os.scandir(".") if e.is_file() and file_name_ok(e.name)]
+        except OSError:
+            return out
+        later = False
+        for e in entries:
+            seen.add(e.name)
+            st = e.stat()
+            sig = (st.st_mtime_ns, st.st_size)
+            if self._files.get(e.name) == sig:
+                continue
+            if st.st_size > MAX_FILE_BYTES:
+                self._files[e.name] = sig  # too big to keep in a graph
+                continue
+            if now - self._file_sent.get(e.name, -math.inf) < 1.0:
+                later = True
+                continue
+            try:
+                with open(e.name, "rb") as f:
+                    data = f.read()
+            except OSError:
+                continue
+            self._files[e.name] = sig
+            self._file_sent[e.name] = now
+            out[e.name] = base64.b64encode(data).decode("ascii")
+        for name in [n for n in self._files if n not in seen]:
+            del self._files[name]
+            out[name] = None
+        if later and self._file_rescan is None:
+            def rescan() -> None:
+                self._file_rescan = None
+                self._emit_update()
+
+            try:
+                self._file_rescan = asyncio.get_event_loop().call_later(1.0, rescan)
+            except RuntimeError:
+                pass
+        return out
+
+    async def _key(self, msg: dict) -> None:
+        """A key pressed or released while the graph has focus (``all``: the graph lost focus,
+        so every key counts as released)."""
+        from .dynamics import _arity, key_name
+
+        if msg.get("all"):
+            RT.keys.clear()
+            return
+        name = key_name(msg.get("key", ""))
+        if not msg.get("down", True):
+            RT.keys.discard(name)
+            return
+        RT.keys.add(name)
+        called = False
+        for hd in list(self.handlers):
+            if hd.kind == "key" and hd.target in (None, name):
+                called = self._invoke(hd.owner, hd.fn, (name,) if _arity(hd.fn) >= 1 else ()) or called
+        if called:
+            await self._propagate("key")
 
     async def _widget(self, msg: dict) -> None:
         w = self.widgets.get(str(msg.get("id")))
@@ -1151,11 +1299,14 @@ class Kernel:
             if h.errors.first is not None and h.owner in self.cells and not getattr(h, "_reported", False):
                 h._reported = True  # type: ignore[attr-defined]
                 self._dirty.add(h.owner)
-        if not ops and not self._dirty:
+        files = self._scan_files() if self.watch_files else {}
+        if not ops and not self._dirty and not files:
             return
         results = {cid: self._payload(self.cells[cid]) for cid in sorted(self._dirty) if cid in self.cells}
         self._dirty.clear()
         msg = {"type": "update", "ops": ops, "results": results, "active": self._active_count()}
+        if files:
+            msg["files"] = files
         text, bufs = encode_with_buffers(msg)
         self.emit(text, bufs)
 

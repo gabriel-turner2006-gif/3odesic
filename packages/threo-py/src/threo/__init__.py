@@ -17,7 +17,7 @@ from ._rng import reroll, seed
 from .calculus import derivative, integral, product, summation
 from .controls import Button, Slider, State, button, slider, state
 from .dist import Distribution, binomialdist, normaldist, poissondist, tdist, uniformdist
-from .dynamics import frame, loop, on_click, on_drag, sleep
+from .dynamics import frame, keydown, loop, on_click, on_drag, on_key, sleep
 from .functions import Fn, fn
 from .geometry import (
     Circle,
@@ -46,7 +46,10 @@ from .geometry import (
     translate,
     vector,
 )
+from .files import fetch
+from .ink import Ink, ink
 from .lists import count, join, length, repeat, seq, sort, total, unique
+from .models import Model, model
 from .numtheory import (
     arccos,
     arccosh,
@@ -177,5 +180,9 @@ __all__ = [
     "rgb", "hsv", "COLORS",
     # reactivity and widgets
     "state", "slider", "button", "State", "Slider", "Button",
-    "loop", "frame", "sleep", "on_drag", "on_click",
+    "loop", "frame", "sleep", "on_drag", "on_click", "on_key", "keydown",
+    # handwriting
+    "ink", "Ink", "model", "Model",
+    # files
+    "fetch",
 ]

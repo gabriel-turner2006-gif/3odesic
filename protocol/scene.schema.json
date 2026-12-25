@@ -39,7 +39,7 @@
       "required": ["id", "kind", "style", "data"],
       "properties": {
         "id": { "type": "string" },
-        "kind": { "enum": ["points", "fn", "polyline", "line", "vector", "polygon", "circle", "label", "implicit", "region", "bars"] },
+        "kind": { "enum": ["points", "fn", "polyline", "ink", "line", "vector", "polygon", "circle", "label", "implicit", "region", "bars"] },
         "owner": { "type": ["string", "null"] },
         "z": { "type": "number" },
         "style": { "$ref": "#/$defs/style" },

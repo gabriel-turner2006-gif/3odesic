@@ -47,6 +47,8 @@ export function GraphView() {
         document.querySelector(`[data-cell-id="${CSS.escape(s.owner)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       },
       onClick: (x, y) => bridge.kernel.send({ type: 'click', x, y }),
+      onInk: (id, xs, ys) => bridge.kernel.send({ type: 'ink', id, xs, ys }),
+      onKey: (key, down) => bridge.kernel.send(key === null ? { type: 'key', all: true } : { type: 'key', key, down }),
     });
     graph.current = g;
     bridge.attachGraph(g);

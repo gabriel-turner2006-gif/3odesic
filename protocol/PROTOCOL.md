@@ -22,6 +22,7 @@ Every object has the same envelope:
 | `points` | `xs`, `ys` | draggable when `style.drag` is set |
 | `fn` | `axis`, `xs`, `ys` | samples of y = f(x) (or x = f(y)); NaN breaks the curve; resampled per viewport |
 | `polyline` | `xs`, `ys`, `closed?` | parametric and polar curves |
+| `ink` | `xs`, `ys` | strokes drawn with the pen, NaN between strokes; a one-point stroke is a dot. A graph with ink turns on the pen |
 | `line` | `x1 y1 x2 y2`, `extend` | `none` = segment, `end` = ray, `both` = line |
 | `vector` | `x1 y1 x2 y2` | arrow from 1 to 2 |
 | `polygon` | `xs`, `ys` | filled with `style.fill` (default 0.35) |
@@ -50,7 +51,8 @@ A live binding sends batches of ops:
   (`polar` draws circles about the origin and rays every π/12 instead of a square grid)
 
 The renderer reports back viewport changes (so `fn`, `implicit` and `region` can be resampled),
-drags (`id`, point `index`, new `x`, `y`) and clicks.
+drags (`id`, point `index`, new `x`, `y`), clicks, and strokes drawn with the pen (the `ink`
+object's `id` and the stroke's `xs`, `ys`), which the binding adds to that ink.
 
 ## Transport
 

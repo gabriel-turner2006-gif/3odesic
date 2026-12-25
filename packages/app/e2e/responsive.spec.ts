@@ -118,6 +118,37 @@ test.describe('phone', () => {
     await expect.poll(() => cellIds(page)).toEqual([order[1], order[0], ...order.slice(2)]);
   });
 
+  test('a finger writes on the opening graph, and two fingers move it', async ({ page }) => {
+    await page.goto('./?fresh');
+    await ready(page);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: { x: number; y: number }[] = []) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const lettersId = (await cellIds(page))[4];
+    const letters = () => page.evaluate((id) => (window as any).__3o.results()[id]?.display?.length as number | undefined, lettersId);
+    const view = () => page.evaluate(() => (window as any).__3o.graph().getViewport() as { xmin: number; ymin: number });
+    await expect.poll(letters).toBe(0);
+    const g = await box(page, '[data-testid="graph"]');
+    const x = g.x + g.width * 0.4;
+    const y = g.y + g.height * 0.3;
+    const before = await view();
+
+    // one finger writes
+    await touch('touchStart', [{ x, y }]);
+    for (let i = 1; i <= 10; i++) await touch('touchMove', [{ x, y: y + i * 8 }]);
+    await touch('touchEnd');
+    await expect.poll(letters).toBe(1);
+    expect(await view()).toEqual(before);
+
+    // two fingers move the graph, and write nothing
+    await touch('touchStart', [{ x: x - 40, y }, { x: x + 40, y }]);
+    for (let i = 1; i <= 8; i++) await touch('touchMove', [{ x: x - 40 + i * 10, y }, { x: x + 40 + i * 10, y }]);
+    await touch('touchEnd');
+    expect((await view()).xmin).toBeLessThan(before.xmin - 0.5);
+    await page.waitForTimeout(500);
+    expect(await letters()).toBe(1);
+  });
+
   test('the reference fits the screen and closes', async ({ page }) => {
     await page.goto('./?fresh');
     await ready(page);

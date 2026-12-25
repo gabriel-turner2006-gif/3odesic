@@ -53,7 +53,10 @@ SAMPLES = {
     "nn.Module": lambda: nn.MLP([1, 1]),
     "nn.Adam": lambda: nn.Adam(nn.MLP([1, 1])),
     "nn.SGD": lambda: nn.SGD(nn.MLP([1, 1])),
+    "nn.Training": lambda: nn.fit(nn.MLP([1, 1]), [0.0, 1.0], [0.0, 1.0], epochs=1),
     "nn.Tensor": lambda: nn.tensor([1.0]),
+    "Ink": lambda: threo.ink([[(0, 0), (1, 1)]]),
+    "Model": lambda: threo.model("letters"),
 }
 
 
@@ -65,6 +68,15 @@ def test_listed_members_exist(type_name):
         assert hasattr(obj, attr) or hasattr(type(obj), attr), f"{type_name}.{member}"
         assert doc.endswith("."), f"{type_name}.{member}"
     threo.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch, tmp_path):
+    # examples write files where they run, and threo.fetch's doesn't go online in tests
+    import threo.files
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(threo.files, "_download", lambda url: b"sepal_length,species\n5.1,setosa\n")
 
 
 @pytest.mark.parametrize("name", LISTED)

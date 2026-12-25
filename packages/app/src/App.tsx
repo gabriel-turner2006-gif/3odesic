@@ -6,12 +6,70 @@ import * as I from './icons';
 import { useLayout } from './layout';
 import { Reference } from './reference/Reference';
 import { GraphTools, TopBar } from './TopBar';
+import { LOCAL } from './local';
+import { addFiles } from './state/files';
+import { openFile } from './state/persistence';
 import { useStore } from './state/store';
 
 const MIN_PANEL = 280;
 /** Phones: the graph's share of the height, between these. */
 const MIN_SPLIT = 0.18;
 const MAX_SPLIT = 0.8;
+
+/** Files dropped on the page: a graph (or a script) opens; anything else is data, added to the
+ * graph (or, with the `threo` command, to its folder) with a cell that opens it. */
+function dropped(list: File[]) {
+  const graph = list.length === 1 && !LOCAL && /\.(3o\.json|3o|py)$/i.test(list[0].name) ? list[0] : null;
+  const fail = (e: unknown) => alert(`Couldn't add ${list.map((f) => f.name).join(', ')}: ${(e as Error).message}`);
+  if (graph) void openFile(graph).catch(fail);
+  else void addFiles(list).catch(fail);
+}
+
+/** Whether files are being dragged over the page, and taking them when they're dropped. The
+ * listeners capture, so the code editors don't paste a dropped file's text. */
+function useFileDrop(): boolean {
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    let depth = 0;
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const enter = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      depth++;
+      setOver(true);
+    };
+    const move = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+    };
+    const leave = (e: DragEvent) => {
+      if (!files(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (!depth) setOver(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      depth = 0;
+      setOver(false);
+      const list = [...(e.dataTransfer?.files ?? [])];
+      if (list.length) dropped(list);
+    };
+    window.addEventListener('dragenter', enter, true);
+    window.addEventListener('dragover', move, true);
+    window.addEventListener('dragleave', leave, true);
+    window.addEventListener('drop', drop, true);
+    return () => {
+      window.removeEventListener('dragenter', enter, true);
+      window.removeEventListener('dragover', move, true);
+      window.removeEventListener('dragleave', leave, true);
+      window.removeEventListener('drop', drop, true);
+    };
+  }, []);
+  return over;
+}
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const stored = (key: string) => Number(localStorage.getItem(key)) || null;
@@ -31,6 +89,7 @@ export function App() {
   const reference = useStore((s) => s.reference.open);
   const main = useRef<HTMLElement>(null);
   const drag = useRef<{ x: number; w: number } | null>(null);
+  const dropping = useFileDrop();
 
   // the cells panel: as dragged, else 480px on wide screens and 46% on narrower ones
   const width = clamp(panel ?? (W >= 1100 ? 480 : Math.round(W * 0.46)), MIN_PANEL, Math.max(MIN_PANEL, W - 260));
@@ -129,6 +188,14 @@ export function App() {
       </main>
       {touch ? <KeyBar /> : null}
       {reference ? <Reference /> : null}
+      {dropping ? (
+        <div className="drop-zone" data-testid="drop-zone">
+          <div>
+            <b>Drop to add to this graph</b>
+            <span>{LOCAL ? 'Files are copied into the folder, for cells to open.' : 'Data (CSV, JSON, images…) is saved with the graph. A .3o.json graph opens.'}</span>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

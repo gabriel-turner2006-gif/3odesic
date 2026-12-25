@@ -4,9 +4,37 @@ function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cel
   return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true, polar: false, ...settings }, cells };
 }
 
+/** The first graph a visitor sees: write a word, and a network reads it. */
 export function starterDoc(): GraphDoc {
+  return doc('Handwriting', [-1, 11, -3, 5], [
+    cell('Write a word on the graph with your mouse or a finger, one letter beside the next. A small neural network, trained with threo.nn, reads each letter as you write, right here in your browser. The ✎ button switches between writing and moving the graph.', 'note'),
+    cell('ink = threo.ink()\nthreo.button("clear", ink.clear)\nthreo.button("undo", ink.undo)'),
+    cell('reader = threo.model("letters")'),
+    cell('word = reader.read(ink)'),
+    cell('letters = ink.letters()'),
+    cell('guesses = reader.guess(letters)'),
+    cell('# each guess above its letter\nfor L, (ch, p) in zip(letters, guesses):\n    x0, x1, y0, y1 = L.bounds\n    tag = f"{ch} {p:.0%}"\n    threo.plot(threo.label(tag, (x0, y1)))'),
+  ], { axes: false });
+}
+
+function teach(): GraphDoc {
+  return doc('Teach it symbols', [-1, 11, -3, 5], [
+    cell('Teach a network your own symbols. Draw one on the graph, then press the button that names it. A few of each is enough: it learns as you teach, right here, and guesses what you draw next. Edit the symbols list to teach it others. What you teach is saved with the graph, in symbols.npz.', 'note'),
+    cell('ink = threo.ink()\nthreo.button("clear", ink.clear)'),
+    cell('symbols = ["✓", "✗", "○"]'),
+    cell('# what you have taught it, kept with the graph in symbols.npz\nimport os\nimport numpy as np\n\ndef saved():\n    if not os.path.exists("symbols.npz"):\n        return {"X": [], "y": []}\n    with np.load("symbols.npz") as f:\n        return {"X": list(f["X"]), "y": list(f["y"])}\n\ntaught = threo.state(saved())'),
+    cell('def teach(i):\n    if len(ink):\n        d = taught.value\n        d["X"].append(ink.image())\n        d["y"].append(i)\n        np.savez_compressed("symbols.npz", X=np.array(d["X"]), y=np.array(d["y"]))\n        taught.value = d\n        ink.clear()\n\nfor i, s in enumerate(symbols):\n    threo.button(f"that\'s {s}", lambda i=i: teach(i))'),
+    cell('counts = {s: taught.value["y"].count(i) for i, s in enumerate(symbols)}'),
+    cell('# a small convolutional network: 6 filters, then one score per symbol\nnet = threo.nn.Sequential(\n    threo.nn.Conv2d(1, 6, 5), threo.nn.ReLU(), threo.nn.MaxPool2d(4),\n    threo.nn.Flatten(), threo.nn.Linear(6 * 6 * 6, len(symbols)),\n)'),
+    cell('training = threo.nn.fit(net, taught.value["X"], taught.value["y"], epochs=40) if taught.value["y"] else None'),
+    cell('p = training.probabilities(ink.image()) if training and len(ink) else None\nguess = symbols[p.argmax()] if p is not None else None'),
+    cell('if guess:\n    x0, x1, y0, y1 = ink.bounds\n    threo.plot(threo.label(f"{guess} {p.max():.0%}", (x1 + 0.2, y1)))'),
+  ], { axes: false });
+}
+
+function randomPoints(): GraphDoc {
   return doc('Random points', [-0.25, 1.25, -0.2, 1.15], [
-    cell('Welcome to 3odesic: every cell is live Python, and `threo` is pre-imported.\nDrag a point and watch D update. Press the shuffle button to reroll.', 'note'),
+    cell('Every cell is live Python, and `threo` is pre-imported.\nDrag a point and watch D update. Press the shuffle button to reroll.', 'note'),
     cell('X = threo.unirandom(100, 0, 1)'),
     cell('Y = threo.unirandom(100, 0, 1)'),
     cell('P = threo.pointarray(X, Y)\nthreo.plot(P)'),
@@ -102,7 +130,9 @@ function polar(): GraphDoc {
 }
 
 export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
-  { name: 'Random points', make: starterDoc },
+  { name: 'Handwriting', make: starterDoc },
+  { name: 'Teach it symbols', make: teach },
+  { name: 'Random points', make: randomPoints },
   { name: 'Sliders & functions', make: sliders },
   { name: 'Regression', make: regression },
   { name: 'Geometry', make: geometry },
