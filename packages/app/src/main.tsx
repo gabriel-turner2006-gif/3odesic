@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { watchViewport } from './layout';
 import { bridge } from './state/bridge';
 import { emptyDoc } from './state/doc';
 import { loadSaved, startAutosave } from './state/persistence';
@@ -41,6 +42,7 @@ async function main() {
     if (saved) useStore.getState().setDoc(saved);
   }
   startAutosave();
+  watchViewport();
   window.__3o = {
     store: useStore,
     bridge,

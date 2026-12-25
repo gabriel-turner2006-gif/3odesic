@@ -20,11 +20,19 @@ body,
   height: 100%;
   margin: 0;
 }
+html {
+  /* no double-tap zoom (pinch still zooms), no pull-to-refresh or bounce while dragging */
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
 body {
   font-family: var(--ui);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 button {
   font-family: inherit;
@@ -36,15 +44,23 @@ input[type='range'] {
 /* -- layout ---------------------------------------------------------------- */
 
 .app {
-  height: 100%;
+  /* the visible part of the page (layout.ts), so the on-screen keyboard never covers it */
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-h, 100%);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 .main {
   flex: 1;
   display: flex;
   min-height: 0;
   position: relative;
+  /* landscape phones: keep clear of the notch */
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 .panel {
   position: relative;
@@ -73,12 +89,6 @@ input[type='range'] {
 .graph {
   position: absolute;
   inset: 0;
-}
-.collapse-panel {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  color: #666;
 }
 .expand-panel {
   position: absolute;
@@ -125,14 +135,18 @@ input[type='range'] {
 /* -- top bar --------------------------------------------------------------- */
 
 .topbar {
-  height: 48px;
+  height: calc(48px + env(safe-area-inset-top));
   flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
+  min-width: 0;
+  padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
   background: var(--navy);
   color: #e9edf5;
+}
+.topbar > * {
+  flex-shrink: 0; /* only the title gives way */
 }
 .brand {
   display: flex;
@@ -147,8 +161,10 @@ input[type='range'] {
   display: none;
 }
 .title {
-  width: 280px;
-  min-width: 100px;
+  flex: 0 1 280px;
+  width: 0;
+  min-width: 0;
+  text-overflow: ellipsis;
   padding: 4px 8px;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -332,6 +348,20 @@ input[type='range'] {
   right: 0;
   min-width: 150px;
 }
+.cell-toolbar .tools .popover {
+  left: 0;
+  right: auto;
+}
+.popover {
+  max-width: calc(100vw - 16px);
+  max-height: max(160px, calc(var(--app-h, 100vh) - 70px));
+  overflow-y: auto;
+}
+/* there isn't room below (a toolbar at the bottom of a phone): open upwards */
+.popover.up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
 .menu button {
   display: flex;
   align-items: center;
@@ -404,6 +434,14 @@ input[type='range'] {
   flex: 1;
   overflow-y: auto;
   overscroll-behavior: contain;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.toolbar-space {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .cells-tail {
   min-height: 160px;
@@ -560,7 +598,7 @@ body.dragging-cell * {
 }
 .cell-editor {
   min-height: 23px;
-  padding-right: 54px;
+  padding-right: 32px; /* room for the delete button */
 }
 .cell.folder {
   background: #f9fafb;
@@ -997,8 +1035,8 @@ body.dragging-cell * {
   grid-template-columns: minmax(var(--ref-side), 1fr) minmax(0, 660px) minmax(var(--ref-side), 1fr);
   align-items: center;
   gap: 18px;
-  height: 60px;
-  padding: 0 18px;
+  height: calc(60px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(18px, env(safe-area-inset-right)) 0 max(18px, env(safe-area-inset-left));
   background: var(--navy);
   color: #fff;
 }
@@ -1232,13 +1270,17 @@ body.dragging-cell * {
 }
 .ref-members {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: 5px 18px;
   margin: 12px 0 0;
   padding: 10px 14px;
   border-radius: 8px;
   background: #fafbfc;
   font-size: 14px;
+}
+.ref-members dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ref-members dt code {
   color: #1f4e8c;
@@ -1350,33 +1392,216 @@ body.dragging-cell * {
     --ref-side: 36px;
   }
   .ref-main {
-    padding: 4px 14px 80px;
+    padding: 4px 14px calc(80px + env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 599px) {
+  .ref-head {
+    gap: 8px;
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+  .ref-main {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  /* each member's name above its description */
+  .ref-members {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .ref-members dd {
+    margin-bottom: 8px;
   }
 }
 
-/* -- small screens ------------------------------------------------------------- */
+body.dragging-cell .cell .actions {
+  display: none;
+}
 
-@media (max-width: 720px) {
-  .main {
-    flex-direction: column;
-  }
-  .panel {
-    width: 100% !important;
-    height: 46%;
-    border-bottom: 1px solid var(--line);
-  }
-  .resizer,
-  .collapse-panel,
+/* -- screen sizes (layout.ts sets .side / .stacked, .short and .touch on .app) ------- */
+
+.app.side.collapsed .panel,
+.app.side.collapsed .resizer {
+  display: none;
+}
+@media (max-width: 899px) {
   .brand .brand-logo {
     display: none;
   }
   .brand .brand-mark {
     display: block;
   }
-  .title {
-    width: 140px;
-  }
 }
-body.dragging-cell .cell .actions {
+
+/* phones in portrait: the graph on top, the cells below, as in Desmos */
+.app.stacked .main {
+  flex-direction: column;
+}
+.app.stacked .graph-wrap {
+  order: -1;
+  flex: 0 0 45%;
+  min-height: 0;
+}
+.app.stacked .panel {
+  flex: 1 1 0;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+.app.stacked .resizer {
   display: none;
+}
+.app.stacked.collapsed .graph-wrap {
+  flex: 1 1 0;
+}
+.app.stacked.collapsed .panel {
+  flex: 0 0 auto;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app.stacked.collapsed .cells {
+  display: none;
+}
+.cell-toolbar.grab {
+  gap: 2px;
+  cursor: row-resize;
+  touch-action: none;
+}
+.grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 3px;
+  background: #c9cdd4;
+}
+.app.stacked .topbar {
+  gap: 4px;
+}
+.app.stacked .brand {
+  margin: 0 4px 0 0;
+}
+.app.stacked .status .label,
+.app.stacked .ref-open span {
+  display: none;
+}
+.app.stacked .ref-open {
+  width: 38px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  justify-content: center;
+  border-color: transparent;
+}
+.app.stacked .cells-tail {
+  min-height: 96px;
+}
+
+/* phones in landscape and other short screens */
+.app.short .topbar {
+  height: calc(40px + env(safe-area-inset-top));
+}
+.app.short .brand .brand-logo {
+  display: none;
+}
+.app.short .brand .brand-mark {
+  display: block;
+}
+.app.short .cells-tail {
+  min-height: 60px;
+}
+
+/* touch screens: bigger targets; on phones inputs are 16px, or iOS zooms the page in on focus */
+.app.touch .icon-btn {
+  width: 38px;
+  height: 38px;
+}
+.app.touch .cell .actions .icon-btn {
+  width: 32px;
+  height: 32px;
+}
+.app.touch .cell-toolbar {
+  height: 46px;
+}
+:is(.app.touch.stacked, .app.touch.short) :is(.cm-editor, .title, .note-text, .folder-title, .bound, .ref-search input, .threo-graph input) {
+  font-size: 16px;
+}
+.app.touch .cell-editor {
+  padding-right: 38px;
+}
+.app.touch .cell .tab {
+  /* a swipe here scrolls the list; press and hold to move the cell */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.app.touch .dot {
+  width: 22px;
+  height: 22px;
+}
+.app.touch .pill {
+  padding: 3px 10px;
+}
+.app.touch .menu button {
+  padding: 11px 12px;
+  font-size: 15px;
+}
+.app.touch .menu kbd {
+  display: none;
+}
+.app.touch .settings label {
+  padding: 10px;
+  font-size: 15px;
+}
+body.holding-cell .cell .tab {
+  background: var(--accent-soft);
+}
+
+/* the row of Python symbols above the on-screen keyboard */
+.keybar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  height: 46px;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  border-top: 1px solid #d5d8de;
+  background: #eef0f3;
+}
+.keybar-keys {
+  flex: 1;
+  display: flex;
+  gap: 6px;
+  height: 100%;
+  padding: 7px 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.keybar-keys::-webkit-scrollbar {
+  display: none;
+}
+.key {
+  flex: 0 0 auto;
+  min-width: 36px;
+  height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2);
+  color: var(--ink);
+  font: 17px var(--mono);
+  touch-action: pan-x;
+}
+.key.wide {
+  font-size: 15px;
+}
+.key:active {
+  background: #d9e2ef;
+}
+.key.done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 6px;
+  background: var(--accent);
+  color: #fff;
 }
