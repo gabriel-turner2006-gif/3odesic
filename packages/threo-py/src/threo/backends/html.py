@@ -9,6 +9,7 @@ import tempfile
 import time
 import webbrowser
 from importlib import resources
+from pathlib import Path
 from urllib.parse import quote
 
 from .._encode import to_jsonable
@@ -72,5 +73,5 @@ def write_and_open(path: str | None = None, open_browser: bool = True) -> str:
         f.write(doc)
     RT.shown = True
     if open_browser:
-        webbrowser.open("file://" + os.path.abspath(path))
+        webbrowser.open(Path(path).resolve().as_uri())  # a valid file:// URL on Windows too
     return path
