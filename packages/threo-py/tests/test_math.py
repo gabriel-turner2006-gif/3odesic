@@ -184,3 +184,88 @@ def test_big_integers_display_in_scientific_notation():
     assert format_value(-(2**64))["text"] == "-1.84467440737×10^19"
     assert "exact" not in format_value(10**5000)  # past Python's digit limit: no exact form
     assert format_value(10**100000 + 7)["text"] == "1×10^100000"
+
+
+@pytest.mark.parametrize("b", [0.5, 1, 2, 3, 4, 5, 7, 12])
+def test_sine_regression_finds_the_frequency(b):
+    # a sine has many local minima; the fit must find the right one, written as Desmos would
+    X = threo.seq(0, 10, 0.05)
+    Y = 2 * np.sin(b * X + 0.3) + 1
+    fit = threo.regress(lambda x, a, b, c, d: a * threo.sin(b * x + c) + d, X, Y)
+    assert fit.r2 > 0.9999
+    assert fit.params == pytest.approx({"a": 2, "b": b, "c": 0.3, "d": 1}, abs=1e-6)
+
+
+def test_regression_on_noisy_data_and_after_a_small_change():
+    rng = np.random.default_rng(3)
+    X = threo.seq(0, 10, 0.05)
+    Y = 2 * np.sin(4 * X + 0.3) + 1 + rng.normal(0, 0.5, len(X))
+    model = lambda x, a, b, c, d: a * threo.sin(b * x + c) + d  # noqa: E731
+    fit = threo.regress(model, X, Y)
+    assert fit.b == pytest.approx(4, abs=0.02) and fit.r2 > 0.85
+    Y[10] += 1  # as if a point were dragged: the fit follows
+    again = threo.regress(model, X, Y)
+    assert again.b == pytest.approx(4, abs=0.02) and again.r2 > 0.85
+    # other nonlinear models still fit
+    damped = 4 * np.exp(-0.3 * X) * np.sin(6 * X)
+    decay = threo.regress(lambda x, a, k, b: a * np.exp(-k * x) * np.sin(b * x), X, damped)
+    assert decay.params == pytest.approx({"a": 4, "k": 0.3, "b": 6}, abs=1e-6)
+
+
+@pytest.mark.parametrize("f, a, b", [
+    (lambda x: 1 / x, 0, 1), (lambda x: 1 / x, -1, 1), (lambda x: 1 / x, 1, math.inf),
+    (np.tan, 0, math.pi), (lambda x: 1 / (x - 2) ** 2, 0, 3), (lambda x: 1 / np.sqrt(x), 0, math.inf),
+])
+def test_an_integral_that_diverges_is_undefined(f, a, b):
+    with pytest.warns(RuntimeWarning, match="doesn't converge"):
+        assert math.isnan(threo.integral(f, a, b))
+
+
+@pytest.mark.parametrize("f, a, b, value", [
+    (lambda x: 1 / np.sqrt(x), 0, 1, 2), (lambda x: 1 / np.sqrt(np.abs(x - 1)), 0, 2, 4),
+    (lambda x: np.log(np.abs(x - 1)), 0, 2, -2), (lambda x: x ** -0.8, 0, 1, 5),
+    (lambda x: np.exp(-x * x), -math.inf, math.inf, math.sqrt(math.pi)), (lambda x: 1 / x**2, 1, math.inf, 1),
+    (lambda x: np.sqrt(1 - x * x), -1, 1, math.pi / 2),
+])
+def test_integrals_with_spikes_or_infinite_limits(f, a, b, value):
+    assert threo.integral(f, a, b) == pytest.approx(value, rel=1e-6)
+
+
+def test_a_derivative_of_a_derivative_is_a_higher_derivative():
+    def f(x):
+        return x**3
+
+    d1 = threo.derivative(f)
+    d2 = threo.derivative(d1)
+    d3 = threo.derivative(d2)
+    assert d2(2.0) == 12 and d3(2.0) == 6  # exactly: digits that are rounding noise are dropped
+    assert d3.__name__ == "f'''" and threo.derivative(d1, 2.0) == 12
+
+
+@pytest.mark.parametrize("f,x,n,exact", [
+    (lambda x: x**2, 3.0, 1, 6.0),
+    (lambda x: x**4, 1.5, 4, 24.0),
+    (lambda x: x**3, -7.3, 2, -43.8),
+    (np.sin, 1.0, 2, -np.sin(1.0)),
+    (np.exp, 2.0, 3, np.exp(2.0)),
+    (np.log, 3.0, 1, 1 / 3),
+    (lambda x: np.sin(100 * x), 0.3, 1, 100 * np.cos(30.0)),
+])
+def test_derivatives_are_accurate_to_the_digits_they_show(f, x, n, exact):
+    d = threo.derivative(f, x, n)
+    assert d == pytest.approx(exact, rel=1e-7)
+    digits = len(repr(d).split(".")[1])  # every digit shown is right
+    assert abs(d - exact) <= 0.5 * 10.0**-digits + 1e-12 * abs(exact)
+
+
+def test_colours_are_checked():
+    from threo.style import resolve
+
+    assert resolve("blue", 0) == "#2f6fbf" and resolve("Light Blue", 0) == "lightblue"
+    for ok in ("#abc", "#a1b2c3", "#a1b2c3d4", "rgb(1, 2, 3)", "hsla(120, 50%, 40%, 0.5)", "rebeccapurple"):
+        assert resolve(ok, 0) == ok
+    with pytest.raises(ValueError, match="Did you mean 'purple'"):
+        threo.plot(lambda x: x, color="blurple")
+    h = threo.plot(lambda x: x)
+    with pytest.raises(ValueError, match="isn't a colour"):
+        h.color = "nonsense"

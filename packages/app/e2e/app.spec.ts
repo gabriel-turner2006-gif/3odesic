@@ -51,6 +51,12 @@ async function typeLine(page: Page, text: string, enter = true) {
   }
 }
 
+/** Open one of the examples from the file menu. */
+async function openExample(page: Page, name: string) {
+  await page.getByTestId('file-menu').click();
+  await page.getByRole('button', { name, exact: true }).click();
+}
+
 function pointsOf(s: SceneInfo, n: number) {
   return s.objects.find((o) => o.kind === 'points' && o.n === n);
 }
@@ -74,9 +80,47 @@ test('typing the four-line example draws 100 points as you type', async ({ page 
   expect(errors).toEqual([]);
 });
 
+test('the opening graph reads a word written on it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./?fresh');
+  await ready(page);
+  const wordId = (await cellIds(page))[3];
+  const word = async () => (await result(page, wordId))?.display?.text;
+  const labels = async () => (await scene(page)).objects.filter((o) => o.kind === 'label').length;
+  await expect.poll(word).toBe("''");
+  await expect(page.locator('.threo-pen')).toHaveAttribute('aria-pressed', 'true');
+
+  // write in graph units, wherever the graph is on the screen
+  const box = (await page.getByTestId('graph').boundingBox())!;
+  const vp = await page.evaluate(() => (window as any).__3o.graph().getViewport());
+  const sx = (x: number) => box.x + ((x - vp.xmin) / (vp.xmax - vp.xmin)) * box.width;
+  const sy = (y: number) => box.y + ((vp.ymax - y) / (vp.ymax - vp.ymin)) * box.height;
+  const stroke = async (pts: number[][]) => {
+    await page.mouse.move(sx(pts[0][0]), sy(pts[0][1]));
+    await page.mouse.down();
+    for (const [x, y] of pts.slice(1)) await page.mouse.move(sx(x), sy(y), { steps: 8 });
+    await page.mouse.up();
+  };
+  // an H, both sides first and then the bar, and an i with its dot
+  await stroke([[1, 0], [1, 3]]);
+  await stroke([[2.6, 0], [2.6, 3]]);
+  await stroke([[1, 1.5], [2.6, 1.5]]);
+  await stroke([[4, 0], [4, 1.8]]);
+  await stroke([[4, 2.6]]);
+  await expect.poll(word, { timeout: 15_000 }).toBe("'Hi'");
+  await expect.poll(labels).toBe(2); // how sure it is of each letter
+
+  await page.getByRole('button', { name: 'clear', exact: true }).click();
+  await expect.poll(word).toBe("''");
+  await expect.poll(labels).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test('dragging a point re-runs only the cells that depend on it', async ({ page }) => {
   await page.goto('./?fresh');
   await ready(page);
+  await openExample(page, 'Random points');
   await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
   const [, xId, yId, pId, dId] = await cellIds(page);
   await expect.poll(async () => (await result(page, dId))?.status).toBe('ok');
@@ -148,6 +192,7 @@ test('runaway code is stopped and the page stays responsive', async ({ page }) =
 test('random numbers stay put until you reroll', async ({ page }) => {
   await page.goto('./?fresh');
   await ready(page);
+  await openExample(page, 'Random points');
   const [, xId] = await cellIds(page);
   await expect.poll(async () => (await result(page, xId))?.status).toBe('ok');
   const first = (await result(page, xId))!.display!.items!.slice(0, 3);
@@ -166,6 +211,7 @@ test('random numbers stay put until you reroll', async ({ page }) => {
 test('the graph is saved in the browser and reopened', async ({ page }) => {
   await page.goto('./?fresh');
   await ready(page);
+  await openExample(page, 'Random points');
   await page.getByLabel('Graph title').fill('My saved graph');
   await page.waitForTimeout(900);
   await page.goto('./');
@@ -194,7 +240,9 @@ test('works offline after the first visit', async ({ page, context }) => {
   await context.setOffline(true);
   await page.reload();
   await ready(page);
-  await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
+  // every cell of the opening graph runs, the handwriting model's weights included
+  const ids = await cellIds(page);
+  await expect.poll(async () => (await Promise.all(ids.slice(1).map((id) => result(page, id)))).map((r) => r?.status)).toEqual(ids.slice(1).map(() => 'ok'));
   await context.setOffline(false);
 });
 
@@ -202,6 +250,7 @@ test('export to .py runs with the local threo package', async ({ page }) => {
   test.skip(!existsSync(VENV_PY), 'threo-py virtualenv not set up');
   await page.goto('./?fresh');
   await ready(page);
+  await openExample(page, 'Random points');
   await expect.poll(async () => !!pointsOf(await scene(page), 100)).toBe(true);
   await page.getByTestId('file-menu').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-py').click()]);
@@ -433,6 +482,7 @@ test('a neural network keeps training while its points are dragged', async ({ pa
 test('the reference lists every threo name, searches, and adds examples to the graph', async ({ page }) => {
   await page.goto('./?fresh');
   await ready(page);
+  await openExample(page, 'Random points');
   // the reference arrives just after the first run
   await page.waitForFunction(() => (window as any).__3o.store.getState().manifest.length > 0);
   const manifest = await page.evaluate(() => (window as any).__3o.store.getState().manifest.length);
@@ -532,4 +582,146 @@ test('polar curves, equations and regions draw on a polar grid, and a point drag
   await page.getByTitle('Graph settings').click();
   await page.getByTestId('polar-grid').uncheck();
   expect(await page.evaluate(() => (window as any).__3o.store.getState().doc.settings.polar)).toBe(false);
+});
+
+/** Draw on the graph in graph units, wherever the graph is on the screen. */
+async function writer(page: Page) {
+  const box = (await page.getByTestId('graph').boundingBox())!;
+  const vp = await page.evaluate(() => (window as any).__3o.graph().getViewport());
+  const sx = (x: number) => box.x + ((x - vp.xmin) / (vp.xmax - vp.xmin)) * box.width;
+  const sy = (y: number) => box.y + ((vp.ymax - y) / (vp.ymax - vp.ymin)) * box.height;
+  return async (pts: number[][]) => {
+    await page.mouse.move(sx(pts[0][0]), sy(pts[0][1]));
+    await page.mouse.down();
+    for (const [x, y] of pts.slice(1)) await page.mouse.move(sx(x), sy(y), { steps: 8 });
+    await page.mouse.up();
+  };
+}
+
+const graphFiles = (page: Page) => page.evaluate(() => Object.keys((window as any).__3o.store.getState().doc.files ?? {}).sort());
+
+test('a file added to the graph gets a cell that opens it, and is saved with the graph', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('./?new');
+  await ready(page);
+  await page.getByTestId('add-file-input').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await expect.poll(async () => (await page.evaluate(() => (window as any).__3o.store.getState().doc.cells.map((c: { code: string }) => c.code)))).toEqual(['notes = open("notes.txt").read()']);
+  const [id] = await cellIds(page);
+  await expect.poll(async () => (await result(page, id))?.display?.text).toBe("'hello'");
+
+  // a file a cell writes is kept too
+  await page.evaluate(() => (window as any).__3o.store.getState().addCells(['n = open("out.txt", "w").write("written")']));
+  await expect.poll(() => graphFiles(page)).toEqual(['notes.txt', 'out.txt']);
+  await page.getByTestId('file-menu').click();
+  await expect(page.getByTestId('graph-file')).toHaveCount(2);
+  await expect(page.getByTestId('graph-file').first()).toContainText('notes.txt');
+  await expect(page.getByTestId('graph-file').first()).toContainText('5 B');
+  await page.keyboard.press('Escape');
+
+  // reopened, the files come back before the cells run
+  await page.waitForTimeout(900);
+  await page.goto('./');
+  await ready(page);
+  await expect.poll(() => graphFiles(page)).toEqual(['notes.txt', 'out.txt']);
+  await expect.poll(async () => (await result(page, id))?.display?.text).toBe("'hello'");
+
+  // taken out of the graph, the cell that opens it says so
+  await page.getByTestId('file-menu').click();
+  await page.getByTestId('graph-file').first().getByTitle('Take notes.txt out of this graph').click();
+  await expect.poll(() => graphFiles(page)).toEqual(['out.txt']);
+  await expect.poll(async () => (await result(page, id))?.status).toBe('error');
+  expect(errors).toEqual([]);
+});
+
+test('files dropped on the page are added; a dropped graph opens', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['[[1, 2], [3, 4]]'], 'points.json'));
+    document.body.dispatchEvent(new DragEvent('dragenter', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByTestId('drop-zone')).toBeVisible();
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(['[[1, 2], [3, 4]]'], 'points.json'));
+    document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByTestId('drop-zone')).toHaveCount(0);
+  await expect.poll(() => graphFiles(page)).toEqual(['points.json']);
+  const [id] = await cellIds(page);
+  await expect.poll(async () => (await result(page, id))?.display?.items?.join(' ')).toBe('[1, 2] [3, 4]');
+
+  const graph = JSON.stringify({ format: '3odesic', version: 1, title: 'Dropped graph', cells: [{ id: 'a', type: 'code', code: 'k = 41 + 1' }] });
+  await page.evaluate((g) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([g], 'mine.3o.json'));
+    document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, graph);
+  await expect(page.getByLabel('Graph title')).toHaveValue('Dropped graph');
+});
+
+test('keys pressed on the graph reach on_key and keydown', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.evaluate(() =>
+    (window as any).__3o.store
+      .getState()
+      .addCells([
+        'pressed = threo.state([])',
+        '@threo.on_key\ndef note(key):\n    pressed.value = pressed.value + [key, threo.keydown("a")]',
+        'log = pressed.value',
+      ]),
+  );
+  const logId = (await cellIds(page))[2];
+  await expect.poll(async () => (await result(page, logId))?.display?.length).toBe(0);
+  await page.getByTestId('graph').click({ position: { x: 300, y: 300 } });
+  await page.keyboard.down('a');
+  await page.keyboard.up('a');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await result(page, logId))?.display?.items?.join(' ')).toBe("'a' True 'left' False 'space' False");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('the symbols example learns what you teach it, and keeps it with the graph', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./?fresh');
+  await ready(page);
+  await openExample(page, 'Teach it symbols');
+  await expect(page.getByLabel('Graph title')).toHaveValue('Teach it symbols');
+  const ids = await cellIds(page);
+  const guess = async () => (await result(page, ids[8]))?.display?.text;
+  const counts = async () => (await result(page, ids[5]))?.display?.items?.join(', ');
+  await expect.poll(counts).toBe("'✓': 0, '✗': 0, '○': 0");
+  const write = await writer(page);
+  const circle = (cx: number, cy: number) => Array.from({ length: 25 }, (_, i) => [cx + Math.cos((i / 24) * 2 * Math.PI), cy + Math.sin((i / 24) * 2 * Math.PI)]);
+  const shapes: Record<string, (dx: number) => Promise<void>> = {
+    '✓': (dx) => write([[1 + dx, 2], [1.7 + dx, 1], [3.2 + dx, 3.4]]),
+    '✗': async (dx) => {
+      await write([[1 + dx, 1], [3 + dx, 3]]);
+      await write([[1 + dx, 3], [3 + dx, 1]]);
+    },
+    '○': (dx) => write(circle(2 + dx, 2)),
+  };
+  let taught = 0;
+  for (const dx of [0, 1.5, 3]) {
+    for (const [s, draw] of Object.entries(shapes)) {
+      await draw(dx);
+      await page.getByRole('button', { name: `that's ${s}`, exact: true }).click();
+      taught++;
+      await expect.poll(async () => (await counts())?.match(/\d+/g)?.reduce((a, b) => a + Number(b), 0)).toBe(taught);
+    }
+  }
+  await expect.poll(counts).toBe("'✓': 3, '✗': 3, '○': 3");
+  await expect.poll(() => graphFiles(page)).toEqual(['symbols.npz']);
+  for (const [s, draw] of Object.entries(shapes)) {
+    await draw(2);
+    await expect.poll(guess, { timeout: 15_000 }).toBe(`'${s}'`);
+    await page.getByRole('button', { name: 'clear', exact: true }).click();
+  }
+  expect(errors).toEqual([]);
 });

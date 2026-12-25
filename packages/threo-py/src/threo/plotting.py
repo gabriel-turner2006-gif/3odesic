@@ -15,6 +15,7 @@ from ._runtime import RT, Viewport, in_kernel
 from ._util import is_number
 from .dist import Distribution
 from .geometry import Circle, Line, Point, PointArray, Polygon, Ray, Segment, Vector, _is_pair
+from .ink import Ink
 from .nn import Module
 from .observable import Observable
 from .regress import Fit
@@ -302,6 +303,8 @@ def _classify(obj: Any) -> tuple[str, Any, str | None]:
         raise TypeError("that is already a plot handle; change its style instead (h.color = …)")
     if isinstance(obj, Point):
         return "points", obj, "xy"
+    if isinstance(obj, Ink):
+        return "ink", obj, None
     if isinstance(obj, PointArray):
         return "points", obj, "xy"
     if isinstance(obj, Vector):
@@ -445,6 +448,17 @@ def _ser_points(h: Plot) -> dict:
     return {"xs": np.ascontiguousarray(d[:, 0]), "ys": np.ascontiguousarray(d[:, 1])}
 
 
+def _ser_ink(h: Plot) -> dict:
+    """Every stroke in one array, with NaN between strokes."""
+    parts: list[np.ndarray] = []
+    for s in h.source._strokes:
+        if parts:
+            parts.append(np.full((1, 2), np.nan))
+        parts.append(s)
+    d = np.vstack(parts) if parts else np.zeros((0, 2))
+    return {"xs": np.ascontiguousarray(d[:, 0]), "ys": np.ascontiguousarray(d[:, 1])}
+
+
 def _ser_fn(h: Plot) -> dict:
     src = h.source
     if isinstance(src, XFunc):
@@ -535,6 +549,7 @@ def _ser_bars(h: Plot) -> dict:
 
 _SERIALIZERS: dict[str, tuple[Callable[[Plot], dict], bool]] = {
     "points": (_ser_points, False),
+    "ink": (_ser_ink, False),
     "fn": (_ser_fn, True),
     "polyline": (_ser_polyline, False),
     "line": (_ser_line, False),

@@ -16,6 +16,7 @@ Where 3odesic is going, and the product decisions that shape it.
 - `threo` package and the 2D web app: reactive cells, draggable points, sliders, loops, folders, function math, equations and inequalities in x and y, offline use, `.py` export.
 - Packages: scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely, scikit-learn, xgboost, lightgbm, scikit-image and pillow are served by 3odesic and load when a cell imports them. The rest of the Pyodide distribution loads from its CDN. Both are cached for offline use after first use.
 - `threo.nn`, live training (layer 1 of the machine-learning plan below), with the "Neural network" example.
+- Handwriting, the graph 3odesic opens with (December 2026): write a word on the graph and a cell reads it. `threo.ink()` makes the graph a writing surface (a new `ink` scene kind and a ✎ pen toggle), and `threo.model("letters")` is the first pretrained model (layer 2 below). It is a 105k-parameter convolutional network trained with `threo.nn` on UJI Pen Characters (CC BY 4.0), and runs in the browser's numpy: the word updates 30–80 ms after each stroke. Trained on 40 of the data set's writers, it read 90% of the other 20 writers' letters correctly when case doesn't count. On the data set authors' 35-class measure it scored 91%; they report 91.5%. The shipped model is trained on all 60 writers. In a word, look-alikes are read from their neighbours (o or 0, l or 1, I or l) and an o, s or x is a capital when it is as tall as the capitals. `threo.nn` gained `Conv2d`, `MaxPool2d`, `Flatten`, and `save`/`load` for weights.
 - The Reference page: a searchable dictionary of every `threo` name, with an example for each that can be added to the graph. Editor hovers link to it.
 - Polar coordinates: polar curves, equations and regions in r and θ (over any number of turns), a polar grid, `polarpoint`, and dragging a point around its circle or along its ray.
 - Brand: the logo (a sphere with a geodesic triangle cut out of it), the wordmark, app icons and favicon, in `brand/`.
@@ -23,6 +24,8 @@ Where 3odesic is going, and the product decisions that shape it.
 - Phones and tablets: a phone layout with the graph above the cells (drag the toolbar to resize, a button to hide the cells), side by side on tablets and in landscape, room for notches and the on-screen keyboard, larger touch targets, press-and-hold to move cells, and a Python key strip above the keyboard. The Reference fits on phones.
 - A startup audit (December 2026). The page is usable in about 0.7 s on desktop and 1.4 s on a throttled phone, and Python is ready 4–7 s after a first visit. Most of that wait is starting the Python runtime (about 3 s); numpy takes 0.5 s and `threo` about 1 s. The app bundle shrank by a quarter (983 → 714 KB, 236 KB gzipped) now that `threo`'s source ships with the Python worker, and the Reference index is built after Python is ready instead of before.
 - `threo` on PyPI (0.1.0, December 2026): `pip install threo`, and scripts that plot open their graph in the browser.
+- Training on your own data (December 2026). A graph keeps files: drop one on the page or add it from the ☰ menu, and a cell that opens it appears (pandas for CSV, numpy for `.npy`/`.npz`, pixels for images). Files cells write, such as saved weights or collected samples, are kept too. On the website they are saved in the browser and in the `.3o.json` (25 MB each); with the `threo` command they are the folder's files. `threo.fetch(url)` downloads a file once, from sites that allow it. `threo.nn.fit(net, X, y)` trains a network in one line: live in 3odesic, a little every frame with play/pause, or straight through in a script. It picks the loss from the answers, accepts labels as names, and re-runs (carrying on from the current weights) when its data changes. The "Teach it symbols" example collects drawings with buttons, saves them in a graph file, and trains a small convolutional network on them as you teach.
+- Fixes before launch (December 2026). `regress` finds the best fit for periodic models: it scans sizes and frequencies for good starting points, solves the linear parameters exactly, and refines with Levenberg–Marquardt. A sine of any frequency up to the data's limit now fits (R² 0.014 before at b = 3), and a re-fit while dragging starts from the last answer (about 5 ms). `integral` is adaptive Gauss–Kronrod and returns undefined, with a warning, for integrals that diverge (∫₀¹ 1/x gave 35.45). A derivative of a derivative is worked out as one higher derivative, with a 4th-order formula, and digits that are only rounding noise are dropped: the third derivative of x³ at 2 is 6 (it was 6.17). An unknown colour name is an error that suggests the closest names. `@threo.on_key` and `threo.keydown` read the keyboard while the graph has focus, for games.
 - The `threo` command (0.2.0): the full app in the browser, with cells running on the computer's own Python and graphs saved as `.3o.json` files in the folder. The app talks to the kernel through a channel, which is the Pyodide worker on the website and a WebSocket to a local server for `threo`. The server is only on 127.0.0.1 and needs a per-session token, and Stop and the time limit interrupt native Python without losing state. A script opens as cells and is never written to.
 
 ## Machine learning
@@ -31,7 +34,7 @@ Three layers, from instant to heavy. Each keeps the rule above: the canvas never
 
 ### 1. Live: small networks that train as you watch (done; keep growing)
 
-`threo.nn` is autodiff, layers, losses and optimizers in numpy, with names like PyTorch's. A model is an observable value. Training is a `@threo.loop`, so the graph is an animation of learning rather than a final answer, and it keeps learning while you edit. Drag a point, move a slider or change the data, and the network carries on from its current weights instead of restarting. Optimizer state lives on the parameters, so re-running `opt = threo.nn.Adam(net, lr=lr)` keeps its momentum.
+`threo.nn` is autodiff, layers, losses and optimizers in numpy, with names like PyTorch's: a tiny neural-network library you can watch learn. A model is an observable value. Training is a `@threo.loop` (or `threo.nn.fit`, which runs one for you), so the graph is an animation of learning rather than a final answer, and it keeps learning while you edit. Drag a point, move a slider or change the data, and the network carries on from its current weights instead of restarting. Optimizer state lives on the parameters, so re-running `opt = threo.nn.Adam(net, lr=lr)` keeps its momentum.
 
 This is where Desmos-style creativity comes in: decision boundaries you reshape by dragging points, function fitting you sculpt, gradient descent on a surface you can see, a network learning a picture, physics with learned forces.
 
@@ -48,12 +51,15 @@ So live training means up to roughly 10⁵ parameters and a few thousand samples
 
 Next for this layer:
 - a faster numeric core (a SIMD/threaded BLAS build, or WebGPU kernels for matmul and activations), which would move the ceiling up by about 10×;
-- more building blocks: small convolutions, embeddings and attention, all plottable (weights, activations, loss curves);
-- `threo.plot` for more model kinds (multi-output regressors, 3D surfaces once 3D lands).
+- more building blocks: embeddings and attention (convolutions are done), all plottable (weights, activations such as a conv layer's feature maps, loss curves), which needs an image plot kind;
+- `threo.plot` for more model kinds (multi-output regressors, 3D surfaces once 3D lands);
+- data bigger than the browser holds (a graph's files are capped at 25 MB each, and browser Python has about 4 GB) goes to the `threo` command today, and to hosted compute (layer 3) later. Accounts will move graph files from the browser's storage to cloud storage.
 
-### 2. Pretrained inference in the browser (next)
+### 2. Pretrained inference in the browser (started)
 
-Run models that were trained elsewhere, in a worker with ONNX Runtime Web and WebGPU, behind something like `threo.model("digits")`. Draw a digit, see the classification. Move a slider through an embedding space. Segment an image you drop in. Inference is fast enough to feel live. Downloads are cached for offline use, like packages.
+Run models that were trained elsewhere, behind `threo.model(name)`. The first is `threo.model("letters")`, which reads handwritten letters and digits from `threo.ink()`. It is small enough (105k parameters, 190 KB of float16 weights in the package) to run in `threo.nn` itself, and `packages/threo-py/scripts/train_letters.py` trains it again from the public data set.
+
+Next: bigger models in a worker with ONNX Runtime Web and WebGPU, downloaded on first use and cached for offline use, like packages. Move a slider through an embedding space. Segment an image you drop in. Inference stays fast enough to feel live. Smaller weights for the small models too (8-bit instead of float16 would halve the letters model's download).
 
 ### 3. Hosted compute for heavy training (later, with credits)
 

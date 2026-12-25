@@ -76,6 +76,7 @@ class Runtime:
     settings: dict[str, Any] = field(default_factory=dict)
     settings_version: int = 0
     widget_values: dict[str, Any] = field(default_factory=dict)
+    keys: set[str] = field(default_factory=set)  # keys held down while the graph has focus
     shown: bool = False
     _scene: Scene | None = None
 

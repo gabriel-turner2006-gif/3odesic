@@ -1,6 +1,7 @@
 import type { SceneOp, SceneSnapshot } from '@3odesic/protocol';
-import { drawGrid, drawObject, drawSelection } from './draw';
+import { drawGrid, drawInk, drawObject, drawSelection } from './draw';
 import { hitPoint } from './hit';
+import { stillPending, strokeCount, type PendingStroke } from './ink';
 import { constrainDrag } from './polar';
 import { SceneStore, type Obj } from './scene';
 import { injectStyles } from './styles';
@@ -28,6 +29,11 @@ export interface GraphOptions {
   onViewportChange?: (v: ViewState) => void;
   onSelect?: (s: Selection | null) => void;
   onClick?: (x: number, y: number) => void;
+  /** A stroke drawn with the pen on the `ink` object `id`, in graph coordinates. */
+  onInk?: (id: string, xs: number[], ys: number[]) => void;
+  /** A key pressed (`down`) or released while the graph has focus, by the browser's name for it
+   * ("ArrowLeft", "a", " "; letters in lower case). `null` releases every key: focus left. */
+  onKey?: (key: string | null, down: boolean) => void;
   showControls?: boolean;
   /** Default view when nothing else is set. */
   home?: [number, number, number, number];
@@ -42,10 +48,16 @@ type Mode =
   | { kind: 'idle' }
   | { kind: 'pan'; lastX: number; lastY: number; moved: number; startX: number; startY: number }
   | { kind: 'drag'; id: string; index: number; moved: number; startX: number; startY: number }
+  | { kind: 'ink'; id: string; xs: number[]; ys: number[]; lastX: number; lastY: number }
   | { kind: 'pinch' };
+
+const SCROLL_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ', 'PageUp', 'PageDown', 'Home', 'End']);
 
 const DEFAULT_HOME: [number, number, number, number] = [-10, 10, -7, 7];
 const HIT_RADIUS = 12;
+
+const ICON_PEN =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4L8 20l-5 1 1-5z"/><path d="M14 6l4 4"/></svg>';
 
 const ICON_HOME =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>';
@@ -62,6 +74,17 @@ export class Graph2D {
   private mode: Mode = { kind: 'idle' };
   private pointers = new Map<number, { x: number; y: number }>();
   private pinchDist = 0;
+  private pinchMid: { x: number; y: number } | null = null;
+  /** Whether a drag on empty space draws (when the graph has ink) rather than moving the graph. */
+  private pen = true;
+  private penButton: HTMLButtonElement | null = null;
+  /** The ink object strokes go to: the last one drawn. */
+  private inkTarget: string | null = null;
+  private pending: PendingStroke[] = [];
+  /** Keys held down, so each press is sent once and a lost focus releases them. */
+  private heldKeys = new Set<string>();
+  /** How many strokes each ink object held at the last update. */
+  private inkCounts = new Map<string, number>();
   private selection: { id: string; index: number } | null = null;
   private highlight: string | null = null;
   private overrides: Overrides = {};
@@ -109,18 +132,32 @@ export class Graph2D {
   applyOps(ops: SceneOp[]): void {
     const { settings } = this.scene.apply(ops);
     if (settings) this.applySettings(settings, true);
+    this.updateInk();
     this.render();
   }
 
   setSnapshot(s: SceneSnapshot): void {
     this.scene.setSnapshot(s);
     this.applySettings(this.scene.settings, true);
+    this.updateInk();
     this.render();
   }
 
   setOverrides(o: Overrides): void {
     this.overrides = o;
+    this.updateInk();
     this.render();
+  }
+
+  /** Draw with the pen (true) or move the graph (false) when dragging on empty space. */
+  setPen(on: boolean): void {
+    this.pen = on;
+    this.updateInk();
+  }
+
+  /** Whether dragging on empty space draws right now. */
+  get drawing(): boolean {
+    return this.pen && this.inkTarget !== null;
   }
 
   setHighlight(owner: string | null): void {
@@ -214,6 +251,7 @@ export class Graph2D {
       const color = colors?.get(owner) ?? o.style.color ?? '#262626';
       drawObject(ctx, vp, o, { color, highlighted: !!owner && owner === this.highlight });
     }
+    this.drawStrokesInProgress();
     const sel = this.selected();
     if (sel) {
       const { o, x, y } = sel;
@@ -261,6 +299,51 @@ export class Graph2D {
     this.opts.onViewportChange?.(this.vp.state());
   }
 
+  /** Strokes not yet in the ink object: the one being drawn and those on their way to the kernel. */
+  private drawStrokesInProgress(): void {
+    const m = this.mode;
+    const strokes = this.pending.map((p) => ({ id: p.id, xs: p.xs, ys: p.ys }));
+    if (m.kind === 'ink') strokes.push({ id: m.id, xs: m.xs, ys: m.ys });
+    for (const st of strokes) {
+      const o = this.scene.objects.get(st.id);
+      if (!o) continue;
+      const ctx = this.ctx;
+      const color = this.overrides.colors?.get(o.owner ?? '') ?? o.style.color ?? '#262626';
+      const width = o.style.width ?? 2.5;
+      ctx.globalAlpha = o.style.opacity ?? 1;
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      drawInk(ctx, this.vp, st.xs, st.ys, width);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  /** Find the ink object strokes go to, show the pen button when there is one, and drop pending
+   * strokes the kernel has taken in. */
+  private updateInk(): void {
+    let target: string | null = null;
+    const hidden = this.overrides.hidden;
+    for (const o of this.scene.sorted()) {
+      if (o.kind !== 'ink' || o.style.hidden) continue;
+      if (hidden && hidden.has(o.owner ?? '')) continue;
+      target = o.id;
+    }
+    this.inkTarget = target;
+    const counts = new Map<string, number>();
+    for (const o of this.scene.objects.values()) if (o.kind === 'ink') counts.set(o.id, strokeCount(o.data.xs as ArrayLike<number>));
+    this.pending = stillPending(this.pending, counts, this.inkCounts);
+    this.inkCounts = counts;
+    if (this.penButton) {
+      this.penButton.hidden = target === null;
+      this.penButton.classList.toggle('active', this.pen);
+      this.penButton.setAttribute('aria-pressed', String(this.pen));
+      this.penButton.title = this.pen ? 'Drawing (click to move the graph instead)' : 'Moving the graph (click to draw)';
+    }
+  }
+
   // -- interaction ----------------------------------------------------------------------
 
   private addControls(): void {
@@ -283,6 +366,10 @@ export class Graph2D {
     mk('+', 'Zoom in', () => this.zoom(1.5));
     mk('−', 'Zoom out', () => this.zoom(1 / 1.5));
     mk('', 'Default view', () => this.home(), ICON_HOME);
+    mk('', 'Draw', () => this.setPen(!this.pen), ICON_PEN);
+    this.penButton = box.lastElementChild as HTMLButtonElement;
+    this.penButton.classList.add('threo-pen');
+    this.penButton.hidden = true;
     this.el.appendChild(box);
   }
 
@@ -314,6 +401,11 @@ export class Graph2D {
     el.addEventListener('pointerup', (e) => this.onUp(e));
     el.addEventListener('pointercancel', (e) => this.onUp(e));
     el.addEventListener('dblclick', (e) => this.onDblClick(e));
+    // clicking the graph gives it the keyboard, for threo.on_key and threo.keydown
+    el.tabIndex = 0;
+    el.addEventListener('keydown', (e) => this.onKeyEvent(e, true));
+    el.addEventListener('keyup', (e) => this.onKeyEvent(e, false));
+    el.addEventListener('blur', () => this.releaseKeys());
     el.addEventListener(
       'wheel',
       (e) => {
@@ -331,14 +423,18 @@ export class Graph2D {
 
   private onDown(e: PointerEvent): void {
     if (this.editor && this.editor.contains(e.target as Node)) return;
+    if (document.activeElement !== this.el && !(e.target as HTMLElement).closest?.('button')) this.el.focus({ preventScroll: true });
     this.closeEditor(true);
     const p = this.local(e);
     this.pointers.set(e.pointerId, p);
     this.el.setPointerCapture?.(e.pointerId);
     if (this.pointers.size === 2) {
+      // a second finger: move and zoom the graph (a stroke just started is dropped)
       const [a, b] = [...this.pointers.values()];
       this.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      this.pinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       this.mode = { kind: 'pinch' };
+      this.render();
       return;
     }
     const target = this.hit(p.x, p.y, true);
@@ -347,7 +443,31 @@ export class Graph2D {
       this.el.style.cursor = 'grabbing';
       return;
     }
+    if (this.drawing && e.button === 0) {
+      this.mode = { kind: 'ink', id: this.inkTarget!, xs: [this.vp.wx(p.x)], ys: [this.vp.wy(p.y)], lastX: p.x, lastY: p.y };
+      this.select(null, 0);
+      this.render();
+      return;
+    }
     this.mode = { kind: 'pan', lastX: p.x, lastY: p.y, moved: 0, startX: p.x, startY: p.y };
+  }
+
+  private onKeyEvent(e: KeyboardEvent, down: boolean): void {
+    if (!this.opts.onKey || e.target !== this.el) return; // not while typing coordinates
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // shortcuts stay shortcuts
+    if (SCROLL_KEYS.has(e.key)) e.preventDefault(); // the arrows and space don't scroll the page
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (down) {
+      if (this.heldKeys.has(key)) return; // auto-repeat
+      this.heldKeys.add(key);
+    } else if (!this.heldKeys.delete(key)) return;
+    this.opts.onKey(key, down);
+  }
+
+  private releaseKeys(): void {
+    if (!this.heldKeys.size) return;
+    this.heldKeys.clear();
+    this.opts.onKey?.(null, false);
   }
 
   private onMove(e: PointerEvent): void {
@@ -357,12 +477,23 @@ export class Graph2D {
     if (m.kind === 'pinch' && this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (this.pinchDist > 0) {
-        this.vp.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / this.pinchDist);
-        this.render();
-        this.emitViewport();
-      }
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (this.pinchMid) this.vp.panBy(mid.x - this.pinchMid.x, mid.y - this.pinchMid.y);
+      if (this.pinchDist > 0) this.vp.zoomAt(mid.x, mid.y, d / this.pinchDist);
       this.pinchDist = d;
+      this.pinchMid = mid;
+      this.render();
+      this.emitViewport();
+      return;
+    }
+    if (m.kind === 'ink') {
+      if (Math.hypot(p.x - m.lastX, p.y - m.lastY) >= 1) {
+        m.xs.push(this.vp.wx(p.x));
+        m.ys.push(this.vp.wy(p.y));
+        m.lastX = p.x;
+        m.lastY = p.y;
+        this.render();
+      }
       return;
     }
     if (m.kind === 'pan') {
@@ -386,7 +517,7 @@ export class Graph2D {
     // hover
     if (e.pointerType === 'mouse') {
       const t = this.hit(p.x, p.y, false);
-      this.el.style.cursor = t ? (t.o.style.drag ? 'grab' : 'pointer') : 'default';
+      this.el.style.cursor = t ? (t.o.style.drag ? 'grab' : 'pointer') : this.drawing ? 'crosshair' : 'default';
     }
   }
 
@@ -395,7 +526,23 @@ export class Graph2D {
     const m = this.mode;
     const p = this.local(e);
     this.mode = this.pointers.size > 0 ? { kind: 'pinch' } : { kind: 'idle' };
-    this.el.style.cursor = 'default';
+    if (this.pointers.size < 2) this.pinchMid = null;
+    this.el.style.cursor = this.drawing ? 'crosshair' : 'default';
+    if (m.kind === 'ink') {
+      if (e.type === 'pointercancel') {
+        this.render();
+        return;
+      }
+      const o = this.scene.objects.get(m.id);
+      if (o && o.kind === 'ink') {
+        // shown until the ink holds it: `strokes` is how many the ink will hold before it
+        const ahead = strokeCount(o.data.xs as ArrayLike<number>) + this.pending.filter((q) => q.id === m.id).length;
+        this.pending.push({ id: m.id, strokes: ahead, xs: m.xs, ys: m.ys });
+        this.opts.onInk?.(m.id, m.xs, m.ys);
+      }
+      this.render();
+      return;
+    }
     if (m.kind === 'drag') {
       if (m.moved >= 2) {
         this.moveTo(m.id, m.index, this.vp.wx(p.x), this.vp.wy(p.y), 'end');

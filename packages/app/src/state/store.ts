@@ -53,6 +53,9 @@ export interface Store {
   setViewport(v: [number, number, number, number]): void;
   setSettings(s: Partial<GraphDoc['settings']>): void;
   setSeed(seed: number): void;
+  /** Add (base64) or remove (null) files the graph keeps. Not an edit of the cells: undo
+   * leaves files alone, and the kernel isn't asked to re-run anything here. */
+  setFiles(files: Record<string, string | null>): void;
   requestFocus(id: string, at?: 'start' | 'end'): void;
   setActive(id: string | null): void;
   undo(): void;
@@ -201,12 +204,24 @@ export const useStore = create<Store>((set, get) => ({
     if (get().active !== id) set({ active: id });
   },
 
+  setFiles(files) {
+    set((s) => {
+      const next = { ...(s.doc.files ?? {}) };
+      for (const [name, data] of Object.entries(files)) {
+        if (data === null) delete next[name];
+        else next[name] = data;
+      }
+      return { doc: { ...s.doc, files: Object.keys(next).length ? next : undefined } };
+    });
+  },
+
   undo() {
     const s = get();
     const prev = s.past[s.past.length - 1];
     if (!prev) return;
     lastSnapshot = 0;
-    set((st) => ({ doc: prev, past: st.past.slice(0, -1), future: [st.doc, ...st.future], ...bump(st, 'explicit', true) }));
+    // undo is for the cells: the graph's files stay as they are
+    set((st) => ({ doc: { ...prev, files: st.doc.files }, past: st.past.slice(0, -1), future: [st.doc, ...st.future], ...bump(st, 'explicit', true) }));
   },
 
   redo() {
@@ -214,7 +229,7 @@ export const useStore = create<Store>((set, get) => ({
     const next = s.future[0];
     if (!next) return;
     lastSnapshot = 0;
-    set((st) => ({ doc: next, past: [...st.past, st.doc], future: st.future.slice(1), ...bump(st, 'explicit', true) }));
+    set((st) => ({ doc: { ...next, files: st.doc.files }, past: [...st.past, st.doc], future: st.future.slice(1), ...bump(st, 'explicit', true) }));
   },
 
   applyUpdate(u) {

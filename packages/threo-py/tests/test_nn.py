@@ -206,3 +206,184 @@ def test_replotting_an_unchanged_network_sends_nothing_new():
         h.k.close()
 
     run(go())
+
+
+@pytest.mark.parametrize("stride,padding", [(1, 0), (1, 1), (2, 1)])
+def test_convolution_gradients_match_numeric_estimates(stride, padding):
+    rng = np.random.default_rng(4)
+    conv = nn.Conv2d(2, 3, kernel=3, stride=stride, padding=padding)
+    x = nn.Tensor(rng.normal(size=(2, 2, 6, 5)), requires_grad=True)
+    r = rng.normal(size=conv(x).shape)  # a random weighting, so every output position matters
+
+    def loss():
+        return (conv(x) * r).sum()
+
+    loss().backward()
+    for t in (x, conv.W, conv.b):
+        want = numeric_grad(lambda: float(loss().data), t.data)
+        assert np.allclose(t.grad, want, atol=1e-5)
+
+
+def test_convolution_matches_a_direct_sum():
+    rng = np.random.default_rng(5)
+    conv = nn.Conv2d(2, 4, kernel=3, padding=1)
+    x = rng.normal(size=(1, 2, 5, 5))
+    out = conv.predict(x)
+    xp = np.pad(x, ((0, 0), (0, 0), (1, 1), (1, 1)))
+    want = np.zeros((1, 4, 5, 5))
+    for f in range(4):
+        for i in range(5):
+            for j in range(5):
+                want[0, f, i, j] = (xp[0, :, i:i + 3, j:j + 3] * conv.W.data[f]).sum() + conv.b.data[f]
+    assert np.allclose(out, want)
+    # one image (H, W), or a stack (N, H, W), works when there is one channel
+    one = nn.Conv2d(1, 2, kernel=3)
+    assert one.predict(np.ones((6, 6))).shape == (1, 2, 4, 4)
+    assert one.predict(np.ones((3, 6, 6))).shape == (3, 2, 4, 4)
+    with pytest.raises(ValueError, match="expects 1 channels"):
+        one(np.ones((1, 2, 6, 6)))
+
+
+def test_max_pooling_keeps_the_largest_value_and_routes_its_gradient():
+    x = nn.Tensor(np.arange(32, dtype=float).reshape(1, 2, 4, 4), requires_grad=True)
+    out = nn.MaxPool2d(2)(x)
+    assert out.shape == (1, 2, 2, 2)
+    assert np.array_equal(out.data[0, 0], [[5, 7], [13, 15]])
+    out.sum().backward()
+    assert x.grad.sum() == 8 and x.grad[0, 0, 1, 1] == 1 and x.grad[0, 0, 0, 0] == 0
+    tie = nn.Tensor(np.ones((1, 1, 2, 2)), requires_grad=True)
+    nn.MaxPool2d(2)(tie).sum().backward()
+    assert tie.grad.sum() == 1  # a tie sends the gradient to one value, not all of them
+    odd = nn.MaxPool2d(2)(nn.tensor(np.ones((1, 1, 5, 5))))
+    assert odd.shape == (1, 1, 2, 2)  # the last row and column don't fill a block
+
+
+def test_a_small_cnn_learns_to_tell_stripes_apart():
+    rng = np.random.default_rng(6)
+    X = rng.normal(0, 0.3, size=(64, 1, 8, 8))
+    y = np.arange(64) % 2
+    X[y == 0, 0, :, 3] += 2  # vertical stripe
+    X[y == 1, 0, 3, :] += 2  # horizontal stripe
+    net = nn.Sequential(nn.Conv2d(1, 4, kernel=3, padding=1), nn.ReLU(), nn.MaxPool2d(2),
+                        nn.Flatten(), nn.Linear(64, 2))
+    opt = nn.Adam(net, lr=0.02)
+    for _ in range(60):
+        opt.step(nn.cross_entropy(net(X), y))
+    assert nn.accuracy(net, X, y) == 1.0
+    assert "Conv2d(1 → 4, 3×3, padding 1)" in repr(net.layers[0]) and "MaxPool2d(2)" in repr(net)
+
+
+def test_weights_save_and_load(tmp_path):
+    net = nn.Sequential(nn.Conv2d(1, 2, kernel=3), nn.ReLU(), nn.Flatten(), nn.Linear(8, 3))
+    names = [n for n, _ in net.named_parameters()]
+    assert names == ["layers.0.W", "layers.0.b", "layers.3.W", "layers.3.b"]
+    x = np.random.default_rng(7).normal(size=(2, 1, 4, 4))
+    before = net.predict(x)
+    net.save(str(tmp_path / "w.npz"))
+    other = nn.Sequential(nn.Conv2d(1, 2, kernel=3), nn.ReLU(), nn.Flatten(), nn.Linear(8, 3))
+    for _, prm in other.named_parameters():
+        prm.data[:] = 0
+    assert not np.allclose(other.predict(x), before)
+    other.load(str(tmp_path / "w.npz"))
+    assert np.allclose(other.predict(x), before)
+    with pytest.raises(ValueError, match="missing"):
+        nn.MLP([2, 3]).load_state_dict(net.state_dict())
+    bad = net.state_dict()
+    bad["layers.3.W"] = np.zeros((3, 3))
+    with pytest.raises(ValueError, match="needs"):
+        other.load_state_dict(bad)
+
+
+def test_reset_gives_conv_layers_fresh_weights():
+    net = nn.Sequential(nn.Conv2d(1, 2, kernel=3), nn.Flatten(), nn.Linear(8, 1))
+    net.layers[0].W.data[:] = 0
+    net.reset()
+    assert np.abs(net.layers[0].W.data).sum() > 0
+
+
+def test_fit_trains_in_a_script_and_picks_the_loss():
+    threo.seed(0)
+    rng = np.random.default_rng(0)
+    X = rng.normal(size=(300, 2))
+    y = (X[:, 0] * X[:, 1] > 0).astype(int)
+    t = nn.fit(nn.MLP([2, 16, 16, 1]), X, y, lr=0.03, epochs=30)
+    assert t.kind == "bce" and t.epoch == pytest.approx(30) and t.done
+    assert t.accuracy > 0.95 and t.loss < 0.2
+    assert t.predict([1, 1]) == 1 and t.predict([[1, -1], [-1, -1]]) == [0, 1]
+    assert t.curve.shape == (len(t.losses), 2) and t.curve[-1, 0] == pytest.approx(30)
+    assert "accuracy" in repr(t)
+    # names as labels: one output per class, answers in the same names
+    names = np.array(["a", "b", "c"])[(X[:, 0] > 0).astype(int) + (X[:, 1] > 0)]
+    t3 = nn.fit(nn.MLP([2, 16, 3]), X, list(names), epochs=20)
+    assert t3.kind == "cross_entropy" and t3.classes == ["a", "b", "c"]
+    assert t3.predict([[2, 2], [-2, -2]]) == ["c", "a"]
+    assert t3.probabilities([2, 2]).sum() == pytest.approx(1)
+    # numbers: mean squared error, and a plain number back for one input
+    xs = np.linspace(-3, 3, 100)
+    t4 = nn.fit(nn.MLP([1, 32, 1]), xs, np.sin(xs), lr=0.02, epochs=150)
+    assert t4.kind == "mse" and t4.accuracy is None
+    assert t4.predict(1.0) == pytest.approx(np.sin(1.0), abs=0.1)
+
+
+def test_fit_explains_data_that_does_not_fit_the_network():
+    X = np.zeros((6, 2))
+    with pytest.raises(ValueError, match="3 classes but the network has 1 output"):
+        nn.fit(nn.MLP([2, 4, 1]), X, ["a", "b", "c", "a", "b", "c"])
+    with pytest.raises(ValueError, match="6 samples but y has 5"):
+        nn.fit(nn.MLP([2, 4, 2]), X, [0, 1, 0, 1, 0])
+    with pytest.raises(ValueError, match="no data"):
+        nn.fit(nn.MLP([2, 4, 2]), np.zeros((0, 2)), [])
+    with pytest.raises(TypeError, match="threo.nn network"):
+        nn.fit(lambda x: x, X, [0] * 6)
+
+
+def test_fit_keeps_its_history_and_resets_with_the_network():
+    X = np.random.default_rng(1).normal(size=(64, 2))
+    y = (X[:, 0] > 0).astype(int)
+    net = nn.MLP([2, 4, 1])
+    first = len(nn.fit(net, X, y, epochs=2).losses)
+    again = nn.fit(net, X, y, epochs=1)  # a re-run cell carries on
+    assert again.epoch == pytest.approx(3) and len(again.losses) > first
+    net.reset()
+    assert nn.fit(net, X, y, epochs=1).epoch == pytest.approx(1)
+
+
+def test_fit_trains_live_in_a_graph():
+    async def go():
+        h = Harness()
+        await h.sync(
+            "import numpy as np\nX = np.random.default_rng(0).normal(size=(200, 2))",
+            "y = (X[:, 0] > X[:, 1]).astype(int)",
+            "net = threo.nn.MLP([2, 8, 1])",
+            "training = threo.nn.fit(net, X, y, lr=0.05, epochs=15)",
+            "acc = training.accuracy",
+        )
+        t = h.value("training")
+        assert t.loop is not None and h.r("c3")["error"] is None
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            if t.done:
+                break
+        assert t.done and not t.loop.running and t.epoch == pytest.approx(15)
+        assert h.value("acc") > 0.9  # the cell reading it followed along
+        h.k.close()
+
+    run(go())
+
+
+def test_a_fit_cell_follows_its_data_but_not_its_own_training():
+    async def go():
+        h = Harness()
+        await h.sync(*CLASSIFIER[:4], "training = threo.nn.fit(net, X, y, lr=0.05)", "threo.plot(net)")
+        net, t = h.value("net"), h.value("training")
+        runs = h.runs("c4")
+        await asyncio.sleep(0.25)
+        assert t.steps > 5 and h.runs("c4") == runs  # training doesn't re-run its own cell
+        # a dragged point is new data: the cell re-runs and carries on from the current weights
+        await h.k.handle({"type": "drag", "id": "c0:1", "index": 0, "x": 1.8, "y": -1.0})
+        assert h.runs("c4") == runs + 1 and h.value("net") is net
+        t2 = h.value("training")
+        assert t2 is not t and t2.X[0].tolist() == [1.8, -1.0] and t2.steps >= t.steps
+        h.k.close()
+
+    run(go())

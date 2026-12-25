@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatCoord, formatTick, niceStep, ticks } from '../src/grid';
 import { contour, regionMask } from '../src/marching';
 import { hitPoint } from '../src/hit';
+import { stillPending, strokeCount, type PendingStroke } from '../src/ink';
 import { SceneStore } from '../src/scene';
 import { Viewport } from '../src/viewport';
 import { toF64 } from '../src/arrays';
@@ -182,5 +183,27 @@ describe('polar', () => {
     expect(constrainDrag('theta', 3, 4, 0, 0)).toEqual([3, 4]);
     expect(constrainDrag('x', 3, 4, 7, 9)).toEqual([7, 4]);
     expect(constrainDrag('xy', 3, 4, 7, 9)).toEqual([7, 9]);
+  });
+});
+
+describe('ink', () => {
+  it('counts strokes between NaN gaps', () => {
+    expect(strokeCount([])).toBe(0);
+    expect(strokeCount([1, 2, NaN, 3])).toBe(2);
+    expect(strokeCount([NaN, 1, NaN, NaN, 2, 3, NaN])).toBe(2);
+  });
+
+  it('shows a stroke until its ink holds it, even when updates come late', () => {
+    const stroke = (strokes: number): PendingStroke => ({ id: 'a', strokes, xs: [0], ys: [0] });
+    const at = (n: number) => new Map([['a', n]]);
+    const both = [stroke(2), stroke(3)]; // two strokes drawn on an ink holding 2
+    // an update from before either arrived keeps both
+    expect(stillPending(both, at(2), at(2))).toEqual(both);
+    // the first arrives: only the second is still on its way
+    expect(stillPending(both, at(3), at(2))).toEqual([both[1]]);
+    expect(stillPending(both, at(4), at(3))).toEqual([]);
+    // undo or clear drops them, and so does the ink going away
+    expect(stillPending(both, at(0), at(2))).toEqual([]);
+    expect(stillPending(both, new Map(), at(2))).toEqual([]);
   });
 });

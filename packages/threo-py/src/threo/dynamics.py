@@ -46,6 +46,9 @@ class Loop:
         #: the function returned False (it said it is done)
         self.finished = False
         self.id = None
+        #: objects only this loop changes (threo.nn.fit's network): set, and the cell re-runs
+        #: when anything else it reads changes, instead of never
+        self.follows: tuple | None = None
 
     def play(self) -> None:
         self.running, self.finished = True, False
@@ -118,6 +121,50 @@ def on_click(fn: Callable):
     if k is not None:
         k.register_handler("click", fn, None)
     return fn
+
+
+# what people call keys, from what browsers call them ("ArrowLeft", " ")
+_KEY_NAMES = {"arrowleft": "left", "arrowright": "right", "arrowup": "up", "arrowdown": "down",
+              "spacebar": "space", "esc": "escape", "return": "enter", "del": "delete"}
+
+
+def key_name(key: Any) -> str:
+    """A key's name as threo uses it: "left", "space", "a" (letters in lower case)."""
+    k = str(key)
+    if k == " ":
+        return "space"
+    low = k.strip().lower()
+    return _KEY_NAMES.get(low, low)
+
+
+def on_key(key: Any = None):
+    """Decorator: call ``fn`` when a key is pressed while the graph has focus (click it first).
+
+    ``@threo.on_key("space")`` calls ``fn()`` for the space bar, and a bare ``@threo.on_key``
+    calls ``fn(key)`` for every key, with names like ``"left"``, ``"up"``, ``"space"``,
+    ``"enter"`` and ``"a"``. For keys held down, use ``threo.keydown`` in a loop.
+    """
+    def register(fn: Callable, name: str | None) -> Callable:
+        k = RT.kernel
+        if k is not None:
+            k.register_handler("key", fn, name)
+        return fn
+
+    if callable(key):  # @threo.on_key with no key: every key
+        return register(key, None)
+    name = None if key is None else key_name(key)
+    return lambda fn: register(fn, name)
+
+
+def keydown(key: Any) -> bool:
+    """Whether ``key`` is held down right now (while the graph has focus), for games in a loop::
+
+        @threo.loop
+        def move(dt):
+            if threo.keydown("left"):
+                ship.x -= 5 * dt
+    """
+    return key_name(key) in RT.keys
 
 
 def _arity(fn: Callable) -> int:

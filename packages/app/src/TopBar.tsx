@@ -7,6 +7,7 @@ import { bridge } from './state/bridge';
 import { emptyDoc, newSeed } from './state/doc';
 import { EXAMPLES } from './state/examples';
 import { LOCAL, server, useLocalFile, type FolderFile } from './local';
+import { addFiles, downloadFile, fileSize, removeFile } from './state/files';
 import { exportPython, newLocal, openFile, openLocal, saveFile, saveLocal } from './state/persistence';
 import { useStore } from './state/store';
 
@@ -138,8 +139,37 @@ function failed(what: string) {
   return (e: unknown) => alert(`${what}: ${(e as Error).message}`);
 }
 
+/** The files a graph keeps (on the website): download one, or take it out of the graph. */
+function GraphFiles() {
+  const files = useStore((s) => s.doc.files);
+  const names = Object.keys(files ?? {}).sort((a, b) => a.localeCompare(b));
+  if (!files || !names.length) return null;
+  return (
+    <>
+      <div className="menu-sep">Files in this graph</div>
+      {names.map((n) => (
+        <div className="file-row" key={n} data-testid="graph-file">
+          <button className="file-name" title={`Download ${n}`} onClick={() => downloadFile(n)}>
+            <span>{n}</span>
+            <span className="file-size">{fileSize(files[n])}</span>
+          </button>
+          <button
+            className="file-remove"
+            title={`Take ${n} out of this graph`}
+            onClick={() => {
+              if (confirm(`Take ${n} out of this graph? Cells that open it will stop working.`)) removeFile(n);
+            }}
+          >
+            <I.Close />
+          </button>
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** The local app's menu: graphs are files in the folder `threo` was started in. */
-function LocalMenu({ close }: { close: () => void }) {
+function LocalMenu({ close, addFile }: { close: () => void; addFile: () => void }) {
   const [files, setFiles] = useState<FolderFile[] | null>(null);
   const folder = useLocalFile((s) => s.file?.folder ?? '');
   if (files) {
@@ -203,6 +233,15 @@ function LocalMenu({ close }: { close: () => void }) {
       >
         Export Python (.py)
       </button>
+      <button
+        title="Copy a file into this folder, for cells to open"
+        onClick={() => {
+          addFile();
+          close();
+        }}
+      >
+        Add a file…
+      </button>
       <div className="menu-sep">Examples</div>
       {EXAMPLES.map((ex) => (
         <button
@@ -243,6 +282,8 @@ function FileChip() {
 export function TopBar({ stacked }: { stacked: boolean }) {
   const title = useStore((s) => s.doc.title);
   const fileInput = useRef<HTMLInputElement>(null);
+  const dataInput = useRef<HTMLInputElement>(null);
+  const addFile = () => dataInput.current?.click();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -279,7 +320,7 @@ export function TopBar({ stacked }: { stacked: boolean }) {
       >
         {(close) =>
           LOCAL ? (
-            <LocalMenu close={close} />
+            <LocalMenu close={close} addFile={addFile} />
           ) : (
           <>
             <button
@@ -315,6 +356,17 @@ export function TopBar({ stacked }: { stacked: boolean }) {
             >
               Export Python (.py)
             </button>
+            <button
+              data-testid="add-file"
+              title="Data for cells to open (CSV, JSON, images…): saved with the graph. You can also drop files on the page."
+              onClick={() => {
+                addFile();
+                close();
+              }}
+            >
+              Add a file…
+            </button>
+            <GraphFiles />
             <div className="menu-sep">Examples</div>
             {EXAMPLES.map((ex) => (
               <button
@@ -353,6 +405,18 @@ export function TopBar({ stacked }: { stacked: boolean }) {
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) void openFile(f).catch((err) => alert(`Could not open ${f.name}: ${(err as Error).message}`));
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={dataInput}
+        type="file"
+        multiple
+        hidden
+        data-testid="add-file-input"
+        onChange={(e) => {
+          const list = [...(e.target.files ?? [])];
+          if (list.length) void addFiles(list).catch(failed("Couldn't add the file"));
           e.target.value = '';
         }}
       />

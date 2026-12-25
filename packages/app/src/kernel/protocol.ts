@@ -1,7 +1,7 @@
 import type { SceneOp } from '@3odesic/protocol';
 
 /** Where a run came from. Runs started by typing, dragging or sliders get a time limit. */
-export type Origin = 'typing' | 'load' | 'explicit' | 'drag' | 'widget' | 'slider' | 'viewport';
+export type Origin = 'typing' | 'load' | 'explicit' | 'drag' | 'widget' | 'slider' | 'viewport' | 'ink' | 'key' | 'files';
 
 export interface SyncCell {
   id: string;
@@ -16,6 +16,12 @@ export type KernelMsg =
   | { type: 'viewport'; xmin: number; xmax: number; ymin: number; ymax: number; width: number; height: number }
   | { type: 'widget'; id: string; value?: number }
   | { type: 'click'; x: number; y: number }
+  | { type: 'ink'; id: string; xs: number[]; ys: number[] }
+  /** A key pressed or released on the graph; `all` releases every key (the graph lost focus). */
+  | { type: 'key'; key?: string; down?: boolean; all?: boolean }
+  /** Files added to the graph (base64) or removed (null). `keep`: don't overwrite files the
+   * folder already has (a graph opened with the `threo` command). */
+  | { type: 'files'; files: Record<string, string | null>; keep?: boolean }
   | { type: 'loop'; id: string; running?: boolean; action?: 'step' | 'reset' }
   | { type: 'stop' }
   | { type: 'reroll'; seed: number };
@@ -86,6 +92,8 @@ export interface KernelUpdate {
   ops: SceneOp[];
   results: Record<string, CellResult>;
   active: number;
+  /** Files the cells wrote (base64) or deleted (null), for the graph to keep. */
+  files?: Record<string, string | null>;
 }
 
 /** One public name of threo, as the Reference page and autocomplete show it. */

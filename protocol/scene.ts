@@ -59,6 +59,11 @@ export type PointsObj = Base<'points', { xs: NumArray; ys: NumArray }>;
 /** Samples of y = f(x) (axis "x") or x = f(y) (axis "y"); the binding resamples when the viewport changes. NaN breaks the line. */
 export type FnObj = Base<'fn', { axis: 'x' | 'y'; xs: NumArray; ys: NumArray }>;
 export type PolylineObj = Base<'polyline', { xs: NumArray; ys: NumArray; closed?: boolean }>;
+/**
+ * Strokes drawn with the pen, NaN between strokes (a stroke of one point is a dot). A graph with
+ * ink lets the user draw: the renderer reports each finished stroke, and the binding adds it.
+ */
+export type InkObj = Base<'ink', { xs: NumArray; ys: NumArray }>;
 export type LineObj = Base<'line', { x1: number; y1: number; x2: number; y2: number; extend: 'none' | 'end' | 'both' }>;
 export type VectorObj = Base<'vector', { x1: number; y1: number; x2: number; y2: number }>;
 export type PolygonObj = Base<'polygon', { xs: NumArray; ys: NumArray }>;
@@ -74,6 +79,7 @@ export type SceneObject =
   | PointsObj
   | FnObj
   | PolylineObj
+  | InkObj
   | LineObj
   | VectorObj
   | PolygonObj

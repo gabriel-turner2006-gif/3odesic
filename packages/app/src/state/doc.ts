@@ -26,6 +26,21 @@ export interface GraphDoc {
   /** `polar` draws circles and rays instead of a square grid. */
   settings: { grid: boolean; axes: boolean; polar: boolean };
   cells: Cell[];
+  /** Files the graph keeps, as base64: files dropped onto it and files its cells wrote. Cells
+   * open them by name. (With the `threo` command they are files in the folder instead.) */
+  files?: Record<string, string>;
+}
+
+/** A name a graph's file can have: no folders, nothing hidden (as in threo.kernel). */
+export const FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_ .()+-]{0,119}$/;
+
+function validFiles(f: unknown): Record<string, string> | undefined {
+  if (!f || typeof f !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  for (const [name, data] of Object.entries(f as Record<string, unknown>)) {
+    if (FILE_NAME.test(name) && typeof data === 'string') out[name] = data;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function newId(): string {
@@ -83,6 +98,7 @@ export function parseDoc(text: string): GraphDoc {
       parent: c.parent ?? null,
       meta: c.meta ?? {},
     })),
+    ...(validFiles(d.files) ? { files: validFiles(d.files) } : {}),
   };
 }
 

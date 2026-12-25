@@ -8,6 +8,8 @@ const LIMITS: Partial<Record<Origin | string, number>> = {
   slider: 1500,
   drag: 1500,
   widget: 3000,
+  ink: 3000,
+  key: 1500,
   viewport: 3000,
   load: 8000,
 };

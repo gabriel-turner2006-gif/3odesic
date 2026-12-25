@@ -1648,3 +1648,62 @@ body.holding-cell .cell .tab {
   background: var(--accent);
   color: #fff;
 }
+
+/* -- files a graph keeps ---------------------------------------------------------------------- */
+.file-row {
+  display: flex;
+  align-items: center;
+}
+.menu .file-row .file-name {
+  flex: 1;
+  min-width: 0;
+}
+.file-row .file-name span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-row .file-size {
+  flex: none;
+  margin-left: auto;
+  color: #999;
+  font-size: 12px;
+}
+.menu .file-row .file-remove {
+  flex: none;
+  width: auto;
+  padding: 7px;
+}
+.menu .file-row .file-remove svg {
+  width: 14px;
+  height: 14px;
+}
+.drop-zone {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(47, 111, 191, 0.12);
+  border: 3px dashed #2f6fbf;
+  pointer-events: none;
+}
+.drop-zone div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 360px;
+  padding: 18px 22px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.15);
+  text-align: center;
+  font-size: 14px;
+  color: #555;
+}
+.drop-zone b {
+  color: #222;
+  font-size: 16px;
+}

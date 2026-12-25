@@ -4,7 +4,7 @@
  * Messages are queued and coalesced (only the newest edit / drag / viewport matters), then
  * handed to the kernel one at a time.
  */
-import threoSources from 'virtual:threo-sources';
+import threoSources, { binary as threoBinary } from 'virtual:threo-sources';
 import { hydrate } from './hydrate';
 import type { FromWorker, KernelMsg, SyncCell, ToWorker } from './protocol';
 
@@ -23,7 +23,7 @@ interface Pyodide {
   runPythonAsync(code: string): Promise<unknown>;
   toPy(v: unknown): PyProxy;
   setInterruptBuffer(buf: Uint8Array): void;
-  FS: { mkdirTree(p: string): void; writeFile(p: string, data: string): void };
+  FS: { mkdirTree(p: string): void; writeFile(p: string, data: string | Uint8Array): void };
   globals: { get(name: string): PyProxy; set(name: string, v: unknown): void };
 }
 
@@ -64,6 +64,11 @@ async function boot(files: Record<string, string>, buf: SharedArrayBuffer | null
       py.FS.mkdirTree(full.slice(0, full.lastIndexOf('/')));
       py.FS.writeFile(full, src);
     }
+    for (const [path, b64] of Object.entries(threoBinary)) {
+      const full = `${root}/${path}`;
+      py.FS.mkdirTree(full.slice(0, full.lastIndexOf('/')));
+      py.FS.writeFile(full, Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+    }
     if (buf) {
       interrupt = new Uint8Array(buf);
       py.setInterruptBuffer(interrupt);
@@ -76,7 +81,11 @@ sys.path.insert(0, ${JSON.stringify(root)})
 import threo
 from threo.kernel import Kernel, api_reference, preimport as _3o_preimport
 import json as _json
-_3o_kernel = Kernel(emit=_3o_emit, seed=${Math.floor(seed)}, on_cell_start=_3o_cell_start)
+# the graph's files live here: cells open them by name, and what they write is kept
+import os as _os
+_os.makedirs("/home/pyodide/graph", exist_ok=True)
+_os.chdir("/home/pyodide/graph")
+_3o_kernel = Kernel(emit=_3o_emit, seed=${Math.floor(seed)}, on_cell_start=_3o_cell_start, watch_files=True)
 `);
     kernel = py.globals.get('_3o_kernel');
     const version = String(py.runPython('sys.version.split()[0]'));
@@ -135,7 +144,7 @@ async function pump() {
       const m = queue.shift()!;
       if (interrupt) interrupt[0] = 0;
       if (m.type === 'sync') await preparePackages(m.cells);
-      const origin = 'origin' in m ? m.origin : m.type === 'drag' ? 'drag' : m.type === 'widget' ? 'widget' : m.type;
+      const origin = 'origin' in m ? m.origin : m.type;
       post({ type: 'busy', origin });
       const pyMsg = py.toPy(m);
       try {

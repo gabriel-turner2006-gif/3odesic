@@ -48,7 +48,9 @@ Run this as a script and the graph opens in your browser when the script ends. I
 | Function math | `@threo.fn` makes `f**2`, `a*f`, `f + g`, `threo.sin(f)` and `f @ g` (meaning f(g(x))) new functions |
 | Geometry | `point`, `pointarray`, `polarpoint(r, theta)`, `segment`, `line`, `ray`, `vector`, `polygon`, `circle`, `distance`, `midpoint`, `rotate`, `reflect` and more |
 | Plotting | `plot(...)` takes points, functions, shapes, fits, distributions and lists of them. A function of x and y is a curve (`==`) or a shaded region (`<`). A function of `theta`, or of `r` and `theta`, is polar. Also `histogram`, `label`, `viewport`, `grid(polar=True)` and `show` |
-| Neural networks | `threo.nn`: `MLP([2, 16, 1])`, `Linear`, `Adam`, `SGD`, `mse`, `bce`, `cross_entropy` and `Tensor` with `.backward()`, in plain numpy. `plot(net)` draws what a network has learned |
+| Neural networks | `threo.nn`, a tiny neural-network library you can watch learn: `fit(net, X, y)` trains a network on your data (live in 3odesic, straight through in a script), with `MLP([2, 16, 1])`, `Linear`, `Conv2d`, `MaxPool2d`, `Adam`, `SGD`, `mse`, `bce`, `cross_entropy` and `Tensor` with `.backward()`, in plain numpy, with `save` and `load` for weights. `plot(net)` draws what a network has learned |
+| Handwriting | `ink()` is a writing surface on the graph (in the app and the `threo` command), and `model("letters")` a pretrained network that reads what is written: `model("letters").read(ink)` |
+| Files and keys | `fetch(url)` downloads a file once and returns its name; `on_key` and `keydown` read the keyboard while the graph has focus |
 | Numbers | `ln`, `log` (base 10), `sec`, `csc`, `cot` and their inverses, `mod`, `gcd`, `lcm`, `nCr`, `nPr`, `factorial` |
 
 The [Reference](https://3odesic.com) in the app lists every name with a runnable example.
@@ -59,5 +61,7 @@ The [Reference](https://3odesic.com) in the app lists every name with a runnable
 pip install "threo[science]"   # scipy, sympy, pandas, statsmodels, networkx, matplotlib, shapely
 pip install "threo[ml]"        # the above, plus scikit-learn, xgboost, lightgbm, scikit-image, pillow
 ```
+
+The handwriting model was trained on [UJI Pen Characters (Version 2)](https://doi.org/10.24432/C5FG8S) (CC BY 4.0).
 
 MIT licensed, copyright the 3odesic authors. The 3odesic name and logo are not covered by the licence. Source and roadmap: [github.com/gabriel-turner2006-gif/3odesic](https://github.com/gabriel-turner2006-gif/3odesic).

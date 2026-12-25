@@ -235,6 +235,9 @@ export function drawObject(ctx: CanvasRenderingContext2D, vp: Viewport, o: Obj, 
     case 'polyline':
       strokePath(ctx, vp, o.data.xs as Float64Array, o.data.ys as Float64Array, !!o.data.closed);
       break;
+    case 'ink':
+      drawInk(ctx, vp, o.data.xs as ArrayLike<number>, o.data.ys as ArrayLike<number>, width);
+      break;
     case 'line':
       drawLine(ctx, vp, o.data.x1, o.data.y1, o.data.x2, o.data.y2, o.data.extend);
       break;
@@ -328,6 +331,47 @@ function strokePath(ctx: CanvasRenderingContext2D, vp: Viewport, xs: Float64Arra
   }
   if (closed) ctx.closePath();
   ctx.stroke();
+}
+
+/** Pen strokes, NaN between strokes. A stroke that doesn't move (a tap) is a dot. */
+export function drawInk(ctx: CanvasRenderingContext2D, vp: Viewport, xs: ArrayLike<number>, ys: ArrayLike<number>, width: number): void {
+  const n = Math.min(xs.length, ys.length);
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  const dots: [number, number][] = [];
+  let start = -1;
+  let sx0 = 0;
+  let sy0 = 0;
+  let moved = false;
+  for (let i = 0; i <= n; i++) {
+    const ok = i < n && Number.isFinite(xs[i]) && Number.isFinite(ys[i]);
+    if (!ok) {
+      if (start >= 0 && !moved) dots.push([sx0, sy0]);
+      start = -1;
+      continue;
+    }
+    const sx = clampPx(vp.sx(xs[i]));
+    const sy = clampPx(vp.sy(ys[i]));
+    if (start < 0) {
+      start = i;
+      sx0 = sx;
+      sy0 = sy;
+      moved = false;
+      ctx.moveTo(sx, sy);
+    } else {
+      ctx.lineTo(sx, sy);
+      if (Math.abs(sx - sx0) + Math.abs(sy - sy0) > 0.5) moved = true;
+    }
+  }
+  ctx.stroke();
+  if (dots.length) {
+    ctx.beginPath();
+    for (const [x, y] of dots) {
+      ctx.moveTo(x + width * 1.1, y);
+      ctx.arc(x, y, width * 1.1, 0, Math.PI * 2);
+    }
+    ctx.fill();
+  }
 }
 
 function drawSegments(ctx: CanvasRenderingContext2D, vp: Viewport, seg: Float64Array): void {

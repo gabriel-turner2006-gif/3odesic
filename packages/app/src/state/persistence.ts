@@ -5,12 +5,17 @@ import { docFromScript, emptyDoc, parseDoc, toPython, type GraphDoc } from './do
 import { useStore } from './store';
 
 const KEY = '3o:current';
+/** The graph's files, saved apart from the rest: they can be large and rarely change. */
+const FILES_KEY = '3o:current-files';
 
 /** The graph saved in this browser, if any. */
 export async function loadSaved(): Promise<GraphDoc | null> {
   try {
     const text = await get<string>(KEY);
-    return text ? parseDoc(text) : null;
+    if (!text) return null;
+    const files = await get<Record<string, string>>(FILES_KEY);
+    const doc = parseDoc(text);
+    return files && Object.keys(files).length ? parseDoc(JSON.stringify({ ...doc, files })) : doc;
   } catch {
     return null;
   }
@@ -19,11 +24,17 @@ export async function loadSaved(): Promise<GraphDoc | null> {
 /** Save the document to IndexedDB shortly after each change. */
 export function startAutosave(): void {
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let savedFiles: GraphDoc['files'] | null = null;
   useStore.subscribe((s, prev) => {
     if (s.doc === prev.doc) return;
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
-      void set(KEY, JSON.stringify(useStore.getState().doc)).catch(() => {});
+      const { files, ...doc } = useStore.getState().doc;
+      void set(KEY, JSON.stringify(doc)).catch(() => {});
+      if (files !== savedFiles) {
+        savedFiles = files;
+        void set(FILES_KEY, files ?? {}).catch(() => {});
+      }
     }, 400);
   });
 }

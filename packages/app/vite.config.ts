@@ -14,13 +14,13 @@ const ISOLATION_HEADERS = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-function walk(dir: string, out: string[] = []): string[] {
+function walk(dir: string, out: string[] = [], ext = '.py'): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) {
       // local/ is the `threo` command's server and _app/ the local build: not for the browser
-      if (!['__pycache__', '_static', '_app', 'local'].includes(name)) walk(p, out);
-    } else if (name.endsWith('.py') && name !== '__main__.py') out.push(p);
+      if (!['__pycache__', '_static', '_app', 'local'].includes(name)) walk(p, out, ext);
+    } else if (name.endsWith(ext) && name !== '__main__.py') out.push(p);
   }
   return out;
 }
@@ -35,16 +35,23 @@ function threoSources(): Plugin {
     load(s) {
       if (s !== resolved) return null;
       const files: Record<string, string> = {};
+      const binary: Record<string, string> = {};
+      const key = (p: string) => 'threo/' + relative(THREO_SRC, p).split('\\').join('/');
       for (const p of walk(THREO_SRC)) {
         this.addWatchFile(p);
-        files['threo/' + relative(THREO_SRC, p).split('\\').join('/')] = readFileSync(p, 'utf8');
+        files[key(p)] = readFileSync(p, 'utf8');
       }
-      return `export default ${JSON.stringify(files)};`;
+      // the pretrained models' weights (threo/_weights/*.npz)
+      for (const p of walk(THREO_SRC, [], '.npz')) {
+        this.addWatchFile(p);
+        binary[key(p)] = readFileSync(p).toString('base64');
+      }
+      return `export default ${JSON.stringify(files)};\nexport const binary = ${JSON.stringify(binary)};`;
     },
     configureServer(server) {
       server.watcher.add(THREO_SRC);
       server.watcher.on('change', (file) => {
-        if (file.startsWith(THREO_SRC) && file.endsWith('.py')) {
+        if (file.startsWith(THREO_SRC) && (file.endsWith('.py') || file.endsWith('.npz'))) {
           const mod = server.moduleGraph.getModuleById(resolved);
           if (mod) server.moduleGraph.invalidateModule(mod);
           server.ws.send({ type: 'full-reload' });

@@ -1,8 +1,11 @@
 /// <reference types="vite/client" />
 
 declare module 'virtual:threo-sources' {
+  /** The threo package's .py files, by path. */
   const files: Record<string, string>;
   export default files;
+  /** Its data files (the pretrained models' weights), base64 by path. */
+  export const binary: Record<string, string>;
 }
 
 /** The way to Python for this build: a Pyodide worker (website) or a WebSocket (local app). */
