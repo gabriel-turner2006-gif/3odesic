@@ -1,6 +1,6 @@
 [project]
 name = "threo"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desmos-style math, data and live plotting for Python: the standard library of 3odesic."
 readme = "README.md"
 requires-python = ">=3.10"
