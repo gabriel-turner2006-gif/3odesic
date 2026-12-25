@@ -69,12 +69,17 @@ export interface Store {
   addCells(codes: string[]): string[];
 }
 
-let lastSnapshot = 0;
+/** The last edit, and what kind it was (typing in a cell, moving a slider…). */
+let lastEdit = { at: 0, kind: '' };
 
-function snapshot(s: Store, force: boolean): Pick<Store, 'past' | 'future'> {
+/** Undo steps for an edit of this kind. An edit joins the step of the edit before it when it is
+ * the same kind and comes less than a moment after it, so one undo takes back a burst of typing
+ * or a whole slider drag (however long it went on); `fresh` always starts a step. */
+function snapshot(s: Store, kind: string, fresh = false): Pick<Store, 'past' | 'future'> {
   const now = Date.now();
-  if (!force && now - lastSnapshot < 900) return { past: s.past, future: s.future };
-  lastSnapshot = now;
+  const joins = !fresh && kind === lastEdit.kind && now - lastEdit.at < 900;
+  lastEdit = { at: now, kind };
+  if (joins) return { past: s.past, future: s.future };
   return { past: [...s.past.slice(-150), s.doc], future: [] };
 }
 
@@ -97,13 +102,14 @@ export const useStore = create<Store>((set, get) => ({
   loaded: 0,
 
   setDoc(doc, origin = 'load') {
+    lastEdit = { at: 0, kind: '' };
     set((s) => ({ doc, results: {}, past: [], future: [], active: null, loaded: s.loaded + 1, ...bump(s, origin, true) }));
   },
 
   setCode(id, code, origin = 'typing') {
     set((s) => {
       const cells = s.doc.cells.map((c) => (c.id === id ? { ...c, code } : c));
-      return { doc: { ...s.doc, cells }, ...snapshot(s, false), ...bump(s, origin, false) };
+      return { doc: { ...s.doc, cells }, ...snapshot(s, `${origin}:${id}`), ...bump(s, origin, false) };
     });
   },
 
@@ -122,7 +128,8 @@ export const useStore = create<Store>((set, get) => ({
     cells.splice(insertAt, 0, c);
     set((st) => ({
       doc: { ...st.doc, cells },
-      ...snapshot(st, true),
+      // what is typed straight into the new cell is part of adding it
+      ...snapshot(st, `typing:${c.id}`, true),
       ...bump(st, 'typing', true),
       focus: { id: c.id, at: 'end', nonce: Math.random() },
     }));
@@ -144,7 +151,7 @@ export const useStore = create<Store>((set, get) => ({
     set((st) => ({
       doc: { ...st.doc, cells },
       results,
-      ...snapshot(st, true),
+      ...snapshot(st, 'delete', true),
       ...bump(st, 'typing', true),
       focus: focusPrev && prev ? { id: prev.id, at: 'end', nonce: Math.random() } : st.focus,
     }));
@@ -163,20 +170,20 @@ export const useStore = create<Store>((set, get) => ({
       moved.parent = neighbour ? (neighbour.type === 'folder' ? neighbour.id : neighbour.parent ?? null) : null;
     }
     cells[j] = moved;
-    set((st) => ({ doc: { ...st.doc, cells }, ...snapshot(st, true), ...bump(st, 'typing', true) }));
+    set((st) => ({ doc: { ...st.doc, cells }, ...snapshot(st, 'move', true), ...bump(st, 'typing', true) }));
   },
 
   moveTo(id, before, parent) {
     const s = get();
     const cells = moveBlock(s.doc.cells, id, before, parent);
     if (cells === s.doc.cells) return;
-    set((st) => ({ doc: { ...st.doc, cells }, ...snapshot(st, true), ...bump(st, 'typing', true) }));
+    set((st) => ({ doc: { ...st.doc, cells }, ...snapshot(st, 'move', true), ...bump(st, 'typing', true) }));
   },
 
   setMeta(id, meta) {
     set((s) => ({
       doc: { ...s.doc, cells: s.doc.cells.map((c) => (c.id === id ? { ...c, meta: { ...c.meta, ...meta } } : c)) },
-      ...snapshot(s, false),
+      ...snapshot(s, `meta:${id}:${Object.keys(meta).join(',')}`),
     }));
   },
 
@@ -219,7 +226,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const prev = s.past[s.past.length - 1];
     if (!prev) return;
-    lastSnapshot = 0;
+    lastEdit = { at: 0, kind: '' };
     // undo is for the cells: the graph's files stay as they are
     set((st) => ({ doc: { ...prev, files: st.doc.files }, past: st.past.slice(0, -1), future: [st.doc, ...st.future], ...bump(st, 'explicit', true) }));
   },
@@ -228,7 +235,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const next = s.future[0];
     if (!next) return;
-    lastSnapshot = 0;
+    lastEdit = { at: 0, kind: '' };
     set((st) => ({ doc: { ...next, files: st.doc.files }, past: [...st.past, st.doc], future: st.future.slice(1), ...bump(st, 'explicit', true) }));
   },
 
@@ -268,7 +275,7 @@ export const useStore = create<Store>((set, get) => ({
     const keep = only && only.type === 'code' && !only.code.trim() ? [] : s.doc.cells;
     set((st) => ({
       doc: { ...st.doc, cells: [...keep, ...added] },
-      ...snapshot(st, true),
+      ...snapshot(st, 'add', true),
       ...bump(st, 'typing', true),
       focus: added.length ? { id: added[0].id, at: 'end', nonce: Math.random() } : st.focus,
     }));

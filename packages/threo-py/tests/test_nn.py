@@ -387,3 +387,59 @@ def test_a_fit_cell_follows_its_data_but_not_its_own_training():
         h.k.close()
 
     run(go())
+
+
+def test_weights_that_dont_fit_change_nothing():
+    net = nn.MLP([2, 4, 1])
+    before = [p.data.copy() for p in net.parameters()]
+    state = net.state_dict()
+    state[sorted(state)[-1]] = np.zeros((7, 7))  # the last one is the wrong shape
+    for name in sorted(state)[:-1]:
+        state[name] = state[name] + 1
+    with pytest.raises(ValueError, match="shape"):
+        net.load_state_dict(state)
+    assert all(np.array_equal(p.data, b) for p, b in zip(net.parameters(), before))
+
+
+def test_named_labels_need_one_output_each():
+    X = np.zeros((4, 2))
+    with pytest.raises(ValueError, match="2 labels .* 3 outputs"):
+        nn.fit(nn.MLP([2, 4, 3]), X, ["cat", "dog", "cat", "dog"])
+
+
+def test_resetting_the_network_starts_its_training_over():
+    X = np.random.default_rng(2).normal(size=(40, 2))
+    y = (X[:, 0] > 0).astype(int)
+    net = nn.MLP([2, 4, 1])
+    t = nn.fit(net, X, y, epochs=3)
+    assert t.done and t.epoch == pytest.approx(3)
+    net.reset()
+    assert t.epoch == 0 and not t.done and t.losses == []
+    t.run(3)
+    assert t.done and t.epoch == pytest.approx(3)
+
+
+def test_resetting_the_network_trains_a_finished_fit_again():
+    async def go():
+        h = Harness()
+        await h.sync(
+            "import numpy as np\nX = np.random.default_rng(0).normal(size=(60, 2))\ny = (X[:, 0] > 0).astype(int)",
+            "net = threo.nn.MLP([2, 4, 1])",
+            "training = threo.nn.fit(net, X, y, epochs=5)",
+        )
+        t = h.value("training")
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if t.done:
+                break
+        assert t.done and not t.loop.running
+        h.value("net").reset()  # as a button would
+        assert t.loop.running and not t.done
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if t.done:
+                break
+        assert t.done and t.epoch == pytest.approx(5)
+        h.k.close()
+
+    run(go())

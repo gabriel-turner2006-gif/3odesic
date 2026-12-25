@@ -221,6 +221,7 @@ export class Graph2D {
   }
 
   destroy(): void {
+    window.removeEventListener('blur', this.onWindowBlur);
     cancelAnimationFrame(this.raf);
     this.ro?.disconnect();
     this.el.remove();
@@ -406,6 +407,8 @@ export class Graph2D {
     el.addEventListener('keydown', (e) => this.onKeyEvent(e, true));
     el.addEventListener('keyup', (e) => this.onKeyEvent(e, false));
     el.addEventListener('blur', () => this.releaseKeys());
+    // keys let go of while another window or tab has the keyboard never send their keyup here
+    window.addEventListener('blur', this.onWindowBlur);
     el.addEventListener(
       'wheel',
       (e) => {
@@ -454,15 +457,24 @@ export class Graph2D {
 
   private onKeyEvent(e: KeyboardEvent, down: boolean): void {
     if (!this.opts.onKey || e.target !== this.el) return; // not while typing coordinates
-    if (e.ctrlKey || e.metaKey || e.altKey) return; // shortcuts stay shortcuts
-    if (SCROLL_KEYS.has(e.key)) e.preventDefault(); // the arrows and space don't scroll the page
+    if (!down && e.key === 'Meta') {
+      // while ⌘ is down, a Mac sends no keyup for the other keys: let go of them all (one still
+      // held comes back with its next auto-repeat)
+      this.releaseKeys();
+      return;
+    }
+    // shortcuts stay shortcuts; but a key held before ⌘, Ctrl or Alt still lets go
+    if (down && (e.ctrlKey || e.metaKey || e.altKey)) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (down) {
+      if (SCROLL_KEYS.has(e.key)) e.preventDefault(); // the arrows and space don't scroll the page
       if (this.heldKeys.has(key)) return; // auto-repeat
       this.heldKeys.add(key);
     } else if (!this.heldKeys.delete(key)) return;
     this.opts.onKey(key, down);
   }
+
+  private onWindowBlur = (): void => this.releaseKeys();
 
   private releaseKeys(): void {
     if (!this.heldKeys.size) return;

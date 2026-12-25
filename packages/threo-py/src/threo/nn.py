@@ -453,7 +453,9 @@ class Module(Observable):
         for c in self._modules():
             if hasattr(c, "_init"):
                 c._init()
-        self.__dict__.pop("_fit", None)  # fit's history starts over too
+        st = self.__dict__.pop("_fit", None)
+        if st is not None and st.get("training") is not None:
+            st["training"]._restart()  # the training in progress starts over too
         self._changed()
 
     def _modules(self) -> list[Module]:
@@ -488,11 +490,14 @@ class Module(Observable):
         if missing or extra:
             raise ValueError(f"weights don't match this network (missing {missing or 'none'}, "
                              f"unexpected {extra or 'none'})")
-        for name, p in params.items():
-            value = np.asarray(state[name], dtype=float)
+        values = {}
+        for name, p in params.items():  # check every weight before changing any
+            value = np.array(state[name], dtype=float)
             if value.shape != p.shape:
                 raise ValueError(f"{name} has shape {value.shape}, but this network needs {p.shape}")
-            p.data, p.grad, p.state = value.copy(), None, {}
+            values[name] = value
+        for name, p in params.items():
+            p.data, p.grad, p.state = values[name], None, {}
         self._changed()
         return self
 
@@ -893,6 +898,11 @@ def _plain(v: Any) -> np.ndarray:
     return np.asarray(_raw(v))
 
 
+def _new_history() -> dict:
+    return {"steps": 0, "seen": 0, "losses": [], "at": [], "every": 1, "acc": [0.0, 0], "recent": [],
+            "training": None}
+
+
 class Training(Observable):
     """A network learning from data, made by :func:`fit`. Inside 3odesic it trains a little every
     frame, with play/pause controls on its cell; cells that read it (or the network) follow along.
@@ -915,11 +925,22 @@ class Training(Observable):
         # carries on from where it was, as the optimizer's state does; reset() starts it over
         st = model.__dict__.get("_fit")
         if st is None:
-            st = model.__dict__["_fit"] = {"steps": 0, "seen": 0, "losses": [], "at": [], "every": 1,
-                                           "acc": [0.0, 0], "recent": []}
+            st = model.__dict__["_fit"] = _new_history()
+        st["training"] = self
         self._st = st
         self._start = st["seen"]  # epochs counts from here: new data trains again
         self._order: tuple[int, np.ndarray] | None = None
+
+    def _restart(self) -> None:
+        """The network was reset: start the history and the epochs over, and train again if
+        this had finished."""
+        self._st = self.model.__dict__["_fit"] = _new_history()
+        self._st["training"] = self
+        self._start = 0
+        self._order = None
+        if self.loop is not None and self.loop.finished:
+            self.loop.play()
+        self._changed()
 
     # -- what it knows
 
@@ -1092,8 +1113,9 @@ def fit(model: Module, X: Any, y: Any, *, lr: float = 0.01, batch: int = 32, epo
     Adam on shuffled batches of ``batch`` samples.
 
     Inside 3odesic it trains live (a little every frame) with play/pause controls on the cell,
-    for ``epochs`` passes through the data or until paused; re-running the cell (new data, a
-    slider moved) carries on from the network's current weights. In a script it trains
+    for ``epochs`` passes through the data or until paused. When the data changes (a point
+    dragged, a slider moved) the cell re-runs and carries on from the network's current weights,
+    as long as the network is made in another cell. In a script it trains
     ``epochs`` passes (default 10) before returning.
     """
     if not isinstance(model, Module):
@@ -1120,6 +1142,9 @@ def fit(model: Module, X: Any, y: Any, *, lr: float = 0.01, batch: int = 32, epo
                          f"make its last layer {len(classes)} wide")
     if kind == "cross_entropy":
         k = len(classes) if classes is not None else int(y_arr.max()) + 1
+        if classes is not None and k != n_out:
+            raise ValueError(f"the data has {k} labels ({', '.join(map(str, classes))}) but the network has "
+                             f"{n_out} outputs: make its last layer {k} wide, one output per label")
         if k > n_out:
             raise ValueError(f"the data has {k} classes but the network has {n_out} outputs: "
                              f"make its last layer {k} wide")

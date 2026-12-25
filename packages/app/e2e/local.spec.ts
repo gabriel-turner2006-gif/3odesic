@@ -136,6 +136,34 @@ test('scripts open as cells, examples open as new files, and the menu lists the 
   }
 });
 
+test('a big file dropped on the page reaches the folder whole, in pieces', async ({ page }) => {
+  const t = await startThreo(() => []);
+  const N = 20_000_000; // more than three pieces
+  try {
+    await page.goto(t.url);
+    await ready(page);
+    await page.evaluate(() =>
+      (window as any).__3o.store.getState().addCells(["data = open('big.bin', 'rb').read()\nsize = len(data)"]),
+    );
+    await page.evaluate((n) => {
+      const bytes = new Uint8Array(n);
+      for (let i = 0; i < n; i++) bytes[i] = (i * 7) % 251;
+      const dt = new DataTransfer();
+      dt.items.add(new File([bytes], 'big.bin'));
+      document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, N);
+    const id = await page.evaluate(() => (window as any).__3o.store.getState().doc.cells.at(-1).id);
+    // the cell that reads it runs once, when the last piece is in
+    await expect.poll(async () => (await results(page))[id]?.display?.text, { timeout: 30_000 }).toBe(`${N}`);
+    expect((await results(page))[id].runCount).toBe(2);
+    const data = readFileSync(join(t.dir, 'big.bin'));
+    expect(data.length).toBe(N);
+    expect(data.every((b, i) => b === (i * 7) % 251)).toBe(true);
+  } finally {
+    await stopThreo(t);
+  }
+});
+
 test('when the threo command stops, the page says so', async ({ page }) => {
   const t = await startThreo(() => []);
   await page.goto(t.url);

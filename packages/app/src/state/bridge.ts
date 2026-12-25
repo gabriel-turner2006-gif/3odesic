@@ -8,6 +8,10 @@ import { useStore } from './store';
  * Wires the store, the kernel worker and the graph together:
  * document edits → (debounced) kernel syncs; kernel updates → results + scene ops.
  */
+/** The most base64 a file message carries with the `threo` command (a multiple of 4, so each
+ * piece decodes by itself): 6 MiB of the file, well under the server's 64 MiB a message. */
+export const PIECE_CHARS = 8 * 1024 * 1024;
+
 export class Bridge {
   kernel: KernelClient;
   graph: Graph2D | null = null;
@@ -32,7 +36,7 @@ export class Bridge {
           this.kernelFiles.clear();
           this.syncFiles(true);
           this.lastSync = '';
-          this.sync('load');
+          this.sync('load', true);
         },
         onManifest: (manifest, categories) => useStore.getState().setManifest(manifest, categories),
         onBootError: (error) => useStore.getState().setKernel({ status: 'error', error }),
@@ -47,8 +51,16 @@ export class Bridge {
       st.doc.seed,
     );
     useStore.subscribe((s, prev) => {
+      if (s.change.n !== prev.change.n && s.change.origin === 'load') {
+        // another graph: its files and then its cells, together, so that the old graph's cells
+        // never run on the new graph's files
+        if (this.syncTimer) clearTimeout(this.syncTimer);
+        const sent = this.syncFiles(true);
+        this.sync('load', sent);
+        return;
+      }
       if (s.change.n !== prev.change.n) this.scheduleSync();
-      if (s.doc.files !== prev.doc.files) this.syncFiles(s.change.n !== prev.change.n && s.change.origin === 'load');
+      if (s.doc.files !== prev.doc.files) this.syncFiles();
     });
   }
 
@@ -76,33 +88,65 @@ export class Bridge {
       }
       if (!LOCAL) useStore.getState().setFiles(u.files);
     }
+    if (u.filesTooBig?.length) {
+      const names = u.filesTooBig.join(', ');
+      const one = u.filesTooBig.length === 1;
+      // after this update is shown, so the message doesn't hold it up
+      setTimeout(() =>
+        alert(
+          `${names} ${one ? 'is' : 'are'} bigger than the 25 MB a graph on the website keeps, so this graph won't keep ${one ? 'it' : 'them'}: ` +
+            `cells can use ${one ? 'it' : 'them'} until this page is closed. For bigger files, run 3odesic on your own Python (pip install threo, then threo).`,
+        ),
+      );
+    }
     useStore.getState().applyUpdate(u);
   }
 
-  /** Send the kernel the graph's files that it doesn't have yet (and say which are gone).
-   * `opening`: a graph was just opened; with the `threo` command, files already in the folder
-   * are kept rather than overwritten by the graph's copies. */
-  syncFiles(opening = false): void {
-    if (!this.kernel.ready) return;
+  /** Send the kernel the graph's files that it doesn't have yet (and say which are gone), and
+   * say whether there were any. `opening`: a graph was just opened, and its cells are sent next;
+   * with the `threo` command, files already in the folder are kept rather than overwritten by
+   * the graph's copies. */
+  syncFiles(opening = false): boolean {
+    if (!this.kernel.ready) return false;
     const files = useStore.getState().doc.files ?? {};
     const out: Record<string, string | null> = {};
     for (const [name, data] of Object.entries(files)) if (this.kernelFiles.get(name) !== data) out[name] = data;
     if (!LOCAL) for (const name of this.kernelFiles.keys()) if (!(name in files)) out[name] = null;
-    if (!Object.keys(out).length) return;
+    if (!Object.keys(out).length) return false;
     for (const [name, data] of Object.entries(out)) {
       if (data === null) this.kernelFiles.delete(name);
       else this.kernelFiles.set(name, data);
     }
-    this.kernel.send({ type: 'files', files: out, ...(LOCAL && opening ? { keep: true } : {}) });
+    this.sendFiles(out, { ...(opening ? { defer: true } : {}), ...(LOCAL && opening ? { keep: true } : {}) });
+    return true;
   }
 
-  /** Files added by the person (dropped, or chosen from the menu). On the website the graph keeps
-   * them; with the `threo` command they are written to the folder. */
-  addFiles(files: Record<string, string>): void {
-    if (LOCAL) {
-      for (const [name, data] of Object.entries(files)) this.kernelFiles.set(name, data);
-      this.kernel.send({ type: 'files', files });
-    } else useStore.getState().setFiles(files);
+  /** Send files to the kernel. With the `threo` command they go over a WebSocket, whose messages
+   * can't be too big: one file at a time, a big one in pieces. */
+  private sendFiles(files: Record<string, string | null>, flags: { keep?: boolean; defer?: boolean }): void {
+    if (!LOCAL) {
+      this.kernel.send({ type: 'files', files, ...flags });
+      return;
+    }
+    const names = Object.keys(files);
+    names.forEach((name, i) => {
+      const data = files[name];
+      const pieces = data === null ? [null] : Array.from({ length: Math.max(1, Math.ceil(data.length / PIECE_CHARS)) }, (_, k) => data.slice(k * PIECE_CHARS, (k + 1) * PIECE_CHARS));
+      pieces.forEach((piece, k) => this.sendFilePiece(name, piece, { ...flags, append: k > 0, more: i < names.length - 1 || k < pieces.length - 1 }));
+    });
+  }
+
+  /** One file, or a piece of one (`append`: after the pieces before it). `more`: more files or
+   * pieces are coming, and cells that read them wait for the last. */
+  sendFilePiece(name: string, data: string | null, flags: { keep?: boolean; defer?: boolean; append?: boolean; more?: boolean }): void {
+    this.kernel.send({
+      type: 'files',
+      files: { [name]: data },
+      ...(flags.keep ? { keep: true } : {}),
+      ...(flags.defer ? { defer: true } : {}),
+      ...(flags.append ? { append: true } : {}),
+      ...(flags.more ? { more: true } : {}),
+    });
   }
 
   private scheduleSync(): void {

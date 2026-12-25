@@ -20,8 +20,11 @@ export type KernelMsg =
   /** A key pressed or released on the graph; `all` releases every key (the graph lost focus). */
   | { type: 'key'; key?: string; down?: boolean; all?: boolean }
   /** Files added to the graph (base64) or removed (null). `keep`: don't overwrite files the
-   * folder already has (a graph opened with the `threo` command). */
-  | { type: 'files'; files: Record<string, string | null>; keep?: boolean }
+   * folder already has (a graph opened with the `threo` command). `defer`: a graph is being
+   * opened, so the cells that read these files run with its cells (at the next sync), not now.
+   * Big files come in pieces: `append` adds a piece to its file, and `more` says more pieces or
+   * files are coming, so the cells that read them wait for the last. */
+  | { type: 'files'; files: Record<string, string | null>; keep?: boolean; defer?: boolean; append?: boolean; more?: boolean }
   | { type: 'loop'; id: string; running?: boolean; action?: 'step' | 'reset' }
   | { type: 'stop' }
   | { type: 'reroll'; seed: number };
@@ -94,6 +97,8 @@ export interface KernelUpdate {
   active: number;
   /** Files the cells wrote (base64) or deleted (null), for the graph to keep. */
   files?: Record<string, string | null>;
+  /** Files the cells made that are too big for the graph to keep (it lets go of its copy). */
+  filesTooBig?: string[];
 }
 
 /** One public name of threo, as the Reference page and autocomplete show it. */

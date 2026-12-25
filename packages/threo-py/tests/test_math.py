@@ -215,6 +215,7 @@ def test_regression_on_noisy_data_and_after_a_small_change():
 @pytest.mark.parametrize("f, a, b", [
     (lambda x: 1 / x, 0, 1), (lambda x: 1 / x, -1, 1), (lambda x: 1 / x, 1, math.inf),
     (np.tan, 0, math.pi), (lambda x: 1 / (x - 2) ** 2, 0, 3), (lambda x: 1 / np.sqrt(x), 0, math.inf),
+    (lambda x: x**-1.1, 0, 1), (lambda x: 1 / (x - 0.3), 0, 1), (lambda x: 1 / x, 0.0, 2.0),
 ])
 def test_an_integral_that_diverges_is_undefined(f, a, b):
     with pytest.warns(RuntimeWarning, match="doesn't converge"):
@@ -226,9 +227,23 @@ def test_an_integral_that_diverges_is_undefined(f, a, b):
     (lambda x: np.log(np.abs(x - 1)), 0, 2, -2), (lambda x: x ** -0.8, 0, 1, 5),
     (lambda x: np.exp(-x * x), -math.inf, math.inf, math.sqrt(math.pi)), (lambda x: 1 / x**2, 1, math.inf, 1),
     (lambda x: np.sqrt(1 - x * x), -1, 1, math.pi / 2),
+    # spikes that integrate however slowly they do it, at the ends or anywhere inside
+    (lambda x: x**-0.9, 0, 1, 10), (lambda x: x**-0.99, 0, 1, 100),
+    (lambda x: np.abs(x - 1) ** -0.9, 0, 2, 20),
+    (lambda x: np.abs(x - 0.3) ** -0.9, 0, 1, 10 * (0.3**0.1 + 0.7**0.1)),
+    (lambda x: 1 / np.sqrt(np.sin(x)), 0, 1, 2.0348053192075),
+    # plain Python that raises at the spike instead of giving inf
+    (lambda x: 1 / math.sqrt(abs(x - 1)), 0, 2, 4),
+    (lambda x: math.log(abs(x - 1)), 0, 2, -2),
 ])
 def test_integrals_with_spikes_or_infinite_limits(f, a, b, value):
     assert threo.integral(f, a, b) == pytest.approx(value, rel=1e-6)
+
+
+def test_a_hard_integral_shows_the_digits_it_is_sure_of():
+    # sin(1/x) wiggles infinitely often near 0: within its budget it gets three digits right
+    v = threo.integral(lambda x: np.sin(1 / x), 0, 1)
+    assert v == pytest.approx(0.5040670619, abs=1e-3) and len(repr(v)) < 8
 
 
 def test_a_derivative_of_a_derivative_is_a_higher_derivative():
@@ -269,3 +284,29 @@ def test_colours_are_checked():
     h = threo.plot(lambda x: x)
     with pytest.raises(ValueError, match="isn't a colour"):
         h.color = "nonsense"
+
+
+def test_a_model_that_overflows_for_some_parameters_still_fits():
+    # plain math.exp overflows while the scan tries large rates: those just fit badly
+    X = np.linspace(0, 10, 40)
+    Y = 2 * np.exp(0.3 * X) + np.random.default_rng(0).normal(0, 1, len(X))
+    fit = threo.regress(lambda x, a, b: a * math.exp(b * x), X, Y)
+    assert fit.b == pytest.approx(0.3, abs=0.02) and fit.r2 > 0.99
+
+
+def test_a_wrapped_model_starts_from_its_last_fit(monkeypatch):
+    import sys
+
+    R = sys.modules["threo.regress"]
+
+    @threo.fn  # as a def in a cell is
+    def wave(x, a, b, c, d):
+        return a * np.sin(b * x + c) + d
+
+    X = np.linspace(0, 10, 60)
+    Y = 2 * np.sin(3 * X + 0.3) + 1 + np.random.default_rng(1).normal(0, 0.1, len(X))
+    first = threo.regress(wave, X, Y)
+    monkeypatch.setattr(R, "_scan_starts", lambda *a, **k: pytest.fail("searched again"))
+    Y[5] += 0.2  # a point dragged a little
+    again = threo.regress(wave, X, Y)
+    assert again.b == pytest.approx(first.b, abs=0.01)

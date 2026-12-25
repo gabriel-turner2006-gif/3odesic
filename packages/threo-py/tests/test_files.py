@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import os
@@ -21,11 +22,14 @@ class FileHarness(Harness):
         super().__init__()
         self.k.close()
         self.files = {}
+        self.too_big = []
         self.k = Kernel(self._emit, capture_stdout=True, seed=1, watch_files=True)
 
     def _emit(self, text, bufs):
         super()._emit(text, bufs)
-        self.files.update(json.loads(text).get("files", {}))
+        msg = json.loads(text)
+        self.files.update(msg.get("files", {}))
+        self.too_big += msg.get("filesTooBig", [])
 
 
 def test_file_names():
@@ -77,3 +81,69 @@ def test_fetch_downloads_once(tmp_path, monkeypatch):
         threo.fetch("ftp://example.com/x")
     with pytest.raises(ValueError):
         threo.fetch("https://example.com/x", name="../escape")
+
+
+def test_a_file_that_grows_too_big_leaves_the_graph(tmp_path, monkeypatch):
+    import threo.kernel
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(threo.kernel, "MAX_FILE_BYTES", 100)
+
+    async def go():
+        h = FileHarness()
+        await h.sync("n = 10", "open('log.bin', 'wb').write(b'x' * n)")
+        assert h.files["log.bin"] == b64(b"x" * 10)
+        await h.edit("c0", "n = 500")  # too big now: the graph lets go of its old copy, and says so
+        assert h.files["log.bin"] is None and h.too_big == ["log.bin"]
+        assert os.path.getsize("log.bin") == 500  # still there for the cells
+        await asyncio.sleep(1.1)
+        await h.edit("c0", "n = 600")
+        assert h.too_big == ["log.bin"]  # once
+        h.k.close()
+
+    run(go())
+
+
+def test_opening_a_graph_runs_only_its_own_cells_on_its_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    async def go():
+        h = FileHarness()
+        await h.k.handle({"type": "files", "files": {"data.csv": b64(b"a\n1\n")}})
+        await h.sync("old = open('data.csv').read()\nopen('out.txt', 'w').write(old)")
+        assert h.value("old") == "a\n1\n"
+        # another graph is opened: its files first, held back for its cells
+        await h.k.handle({"type": "files", "files": {"data.csv": b64(b"b\n2\n3\n")}, "defer": True})
+        assert h.runs("c0") == 1 and open("out.txt").read() == "a\n1\n"  # the old cell didn't run
+        await h.sync("rows = len(open('data.csv').read().splitlines())", ids=["n0"], origin="load")
+        assert h.value("rows") == 3
+        # the same graph again, with only its file changed: the cell that reads it still runs
+        await h.k.handle({"type": "files", "files": {"data.csv": b64(b"b\n")}, "defer": True})
+        await h.sync("rows = len(open('data.csv').read().splitlines())", ids=["n0"], origin="load")
+        assert h.value("rows") == 1 and h.runs("n0") == 2
+        h.k.close()
+
+    run(go())
+
+
+def test_a_big_file_comes_in_pieces(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    data = bytes(range(256)) * 40
+
+    async def go():
+        h = FileHarness()
+        await h.sync("size = len(open('big.bin', 'rb').read())", "other = 1")
+        pieces = [data[i : i + 3000] for i in range(0, len(data), 3000)]
+        for i, p in enumerate(pieces):
+            more = i < len(pieces) - 1
+            await h.k.handle({"type": "files", "files": {"big.bin": b64(p)}, "append": i > 0, "more": more})
+            if more:
+                assert h.runs("c0") == 1  # cells wait for the last piece
+        assert open("big.bin", "rb").read() == data and h.value("size") == len(data) and h.runs("c0") == 2
+        # a file kept as it was (opening a graph with the threo command) keeps all its pieces out
+        await h.k.handle({"type": "files", "files": {"big.bin": b64(b"new")}, "keep": True, "more": True})
+        await h.k.handle({"type": "files", "files": {"big.bin": b64(b"er")}, "keep": True, "append": True})
+        assert open("big.bin", "rb").read() == data
+        h.k.close()
+
+    run(go())
