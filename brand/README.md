@@ -2,6 +2,8 @@
 
 ![The 3odesic mark, logo, wordmark, icons and colours](preview.png)
 
+The files in this folder, and the 3odesic name and logo wherever they appear, are not covered by the MIT licence that applies to the rest of the repository. See [Licence and trademarks](../README.md#licence-and-trademarks).
+
 ## The mark
 
 The mark is a sphere with a geodesic triangle cut out of it.

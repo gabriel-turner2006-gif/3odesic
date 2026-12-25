@@ -134,7 +134,7 @@ def test_static_page_icon_is_the_brand_mark():
     if not mark.exists():
         pytest.skip("not in the 3odesic repository")
     path = re.compile(r' d="([^"]+)"')
-    assert path.search(unquote(_ICON))[1] == path.search(mark.read_text())[1]
+    assert path.search(unquote(_ICON))[1] == path.search(mark.read_text(encoding="utf-8"))[1]
 
 def test_inequality_margins_give_smooth_edges():
     from threo._sampling import region_field

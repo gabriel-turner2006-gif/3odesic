@@ -4,14 +4,31 @@ version = "0.1.0"
 description = "Desmos-style math, data and live plotting for Python: the standard library of 3odesic."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+authors = [{ name = "the 3odesic authors" }]
+license-files = ["LICENSE"]
 dependencies = ["numpy>=1.24"]
 keywords = ["graphing", "plotting", "desmos", "math", "education", "visualization"]
 classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Education",
+  "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Framework :: Jupyter",
   "Topic :: Scientific/Engineering :: Mathematics",
   "Topic :: Scientific/Engineering :: Visualization",
 ]
+
+[project.urls]
+Homepage = "https://3odesic.com"
+Source = "https://github.com/gabriel-turner2006-gif/3odesic"
+Issues = "https://github.com/gabriel-turner2006-gif/3odesic/issues"
 
 # The packages the 3odesic web app serves itself (see packages/app/scripts/fetch-pyodide.mjs),
 # so the same imports work locally: pip install "threo[ml]"
@@ -23,7 +40,7 @@ ml = ["threo[science]", "scikit-learn", "xgboost", "lightgbm", "scikit-image", "
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

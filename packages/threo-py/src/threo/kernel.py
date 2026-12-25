@@ -202,7 +202,7 @@ def analyze(code: str) -> Analysis:
         v.visit(stmt)
     defs = v.names
     refs: set[str] = set()
-    table = symtable.symtable(code, "<cell>", "exec")
+    table = _symtable(code, tree)
     for s in table.get_symbols():
         if s.is_referenced():
             refs.add(s.get_name())
@@ -216,6 +216,39 @@ def analyze(code: str) -> Analysis:
     refs -= v.comp_targets - defs
     scratch = v.loop_names - defs
     return Analysis(tree, defs, refs - defs - scratch, _display_name(tree), scratch)
+
+
+def _symtable(code: str, tree: ast.Module) -> symtable.SymbolTable:
+    """The cell's symbol table. Since Python 3.14, ``symtable`` rejects top-level ``await``
+    (which ``compile`` accepts, and cells use for ``await threo.frame()``), so for those cells
+    it reads a copy with the awaits removed: the names it finds are the same."""
+    try:
+        return symtable.symtable(code, "<cell>", "exec")
+    except SyntaxError:
+        plain = _Desync().visit(copy.deepcopy(tree))
+        return symtable.symtable(ast.unparse(ast.fix_missing_locations(plain)), "<cell>", "exec")
+
+
+class _Desync(ast.NodeTransformer):
+    """``await x`` becomes ``x``, and ``async for``/``async with``/async comprehensions become
+    their plain forms. Only used to find names: the cell itself is compiled unchanged."""
+
+    def visit_Await(self, node: ast.Await) -> ast.AST:
+        return self.visit(node.value)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> ast.AST:
+        self.generic_visit(node)
+        loop = ast.For(target=node.target, iter=node.iter, body=node.body, orelse=node.orelse, type_comment=None)
+        return ast.copy_location(loop, node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> ast.AST:
+        self.generic_visit(node)
+        return ast.copy_location(ast.With(items=node.items, body=node.body, type_comment=None), node)
+
+    def visit_comprehension(self, node: ast.comprehension) -> ast.AST:
+        self.generic_visit(node)
+        node.is_async = 0
+        return node
 
 
 def _display_name(tree: ast.Module) -> str | None:
