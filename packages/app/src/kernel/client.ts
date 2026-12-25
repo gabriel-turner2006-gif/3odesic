@@ -1,4 +1,3 @@
-import threoSources from 'virtual:threo-sources';
 import type { ApiCategory, ApiEntry, FromWorker, KernelMsg, KernelUpdate, Origin } from './protocol';
 
 /** Time a run may take before it is interrupted, by origin. Explicit runs have no limit. */
@@ -13,7 +12,8 @@ const LIMITS: Partial<Record<Origin | string, number>> = {
 
 export interface KernelEvents {
   onBoot(stage: string): void;
-  onReady(python: string, manifest: ApiEntry[], categories: ApiCategory[]): void;
+  onReady(python: string): void;
+  onManifest(manifest: ApiEntry[], categories: ApiCategory[]): void;
   onBootError(error: string): void;
   onUpdate(u: KernelUpdate): void;
   onBusy(busy: boolean, limited: boolean): void;
@@ -44,7 +44,7 @@ export class KernelClient {
     this.worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = (e: MessageEvent<FromWorker>) => this.onMessage(e.data);
     this.worker.onerror = (e) => this.events.onBootError(String(e.message || e));
-    this.worker.postMessage({ type: 'init', files: threoSources, interrupt: sab, seed: this.seed, base: new URL(import.meta.env.BASE_URL, document.baseURI).href });
+    this.worker.postMessage({ type: 'init', interrupt: sab, seed: this.seed, base: new URL(import.meta.env.BASE_URL, document.baseURI).href });
   }
 
   send(msg: KernelMsg): void {
@@ -77,7 +77,10 @@ export class KernelClient {
         break;
       case 'ready':
         this.ready = true;
-        this.events.onReady(m.python, m.manifest, m.categories);
+        this.events.onReady(m.python);
+        break;
+      case 'manifest':
+        this.events.onManifest(m.manifest, m.categories);
         break;
       case 'boot-error':
         this.events.onBootError(m.error);

@@ -17,6 +17,9 @@ Where 3odesic is going, and the product decisions that shape it.
 - The Reference page: a searchable dictionary of every `threo` name, with an example for each that can be added to the graph. Editor hovers link to it.
 - Polar coordinates: polar curves, equations and regions in r and θ (over any number of turns), a polar grid, `polarpoint`, and dragging a point around its circle or along its ray.
 - Brand: the logo (a sphere with a geodesic triangle cut out of it), the wordmark, app icons and favicon, in `brand/`.
+- 3odesic.com, served by Cloudflare Workers as static files.
+- Phones and tablets: a phone layout with the graph above the cells (drag the toolbar to resize, a button to hide the cells), side by side on tablets and in landscape, room for notches and the on-screen keyboard, larger touch targets, press-and-hold to move cells, and a Python key strip above the keyboard. The Reference fits on phones.
+- A startup audit (December 2026). The page is usable in about 0.7 s on desktop and 1.4 s on a throttled phone, and Python is ready 4–7 s after a first visit. Most of that wait is starting the Python runtime (about 3 s); numpy takes 0.5 s and `threo` about 1 s. The app bundle shrank by a quarter (983 → 714 KB, 236 KB gzipped) now that `threo`'s source ships with the Python worker, and the Reference index is built after Python is ready instead of before.
 
 ## Machine learning
 
@@ -53,6 +56,8 @@ Run models that were trained elsewhere, in a worker with ONNX Runtime Web and We
 PyTorch, JAX, GPUs, big datasets and long runs go to a job on 3odesic's servers, paid for with credits. A job is a value in the graph: its loss curve, metrics and checkpoints stream in as they are produced, and cells that read them update as they arrive. A finished checkpoint can be pulled back into layer 2 to run live in the browser.
 
 ## Next
+
+- **Faster start.** Python is ready 4–7 s after opening the page, mostly the Pyodide runtime starting. Options: start from a saved Pyodide memory snapshot with numpy and `threo` already imported; draw the last graph from a saved scene while Python starts (the renderer already accepts a snapshot); cache `threo`'s compiled bytecode. Measure on real phones (Safari and Chrome on iOS and Android); the audit used Chromium with an emulated phone, which doesn't slow the worker down.
 
 - **3D:** a three.js renderer, `threo.plot3d`, surfaces and orbit controls, on the same scene protocol.
 - **Degrees:** a graph setting that makes the trig functions, `P.theta`, polar plots and the polar grid's labels use degrees instead of radians, as Desmos does.

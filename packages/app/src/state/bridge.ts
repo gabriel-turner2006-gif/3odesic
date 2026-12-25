@@ -21,14 +21,14 @@ export class Bridge {
     this.kernel = new KernelClient(
       {
         onBoot: (stage) => useStore.getState().setKernel({ status: 'booting', stage }),
-        onReady: (python, manifest, categories) => {
+        onReady: (python) => {
           useStore.getState().setKernel({ status: 'ready', stage: 'Ready', python });
-          useStore.getState().setManifest(manifest, categories);
           const g = this.graph;
           if (g) this.sendViewport(g.getViewport());
           this.lastSync = '';
           this.sync('load');
         },
+        onManifest: (manifest, categories) => useStore.getState().setManifest(manifest, categories),
         onBootError: (error) => useStore.getState().setKernel({ status: 'error', error }),
         onUpdate: (u) => this.onUpdate(u),
         onBusy: (busy, limited) => useStore.getState().setKernel({ busy, limited }),

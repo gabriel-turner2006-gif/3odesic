@@ -4,6 +4,7 @@
  * Messages are queued and coalesced (only the newest edit / drag / viewport matters), then
  * handed to the kernel one at a time.
  */
+import threoSources from 'virtual:threo-sources';
 import type { FromWorker, KernelMsg, SyncCell, ToWorker } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -35,7 +36,7 @@ let pumping = false;
 
 self.onmessage = (e: MessageEvent<ToWorker>) => {
   const m = e.data;
-  if (m.type === 'init') void boot(m.files, m.interrupt, m.seed, m.base);
+  if (m.type === 'init') void boot(threoSources, m.interrupt, m.seed, m.base);
   else if (m.type === 'msg') enqueue(m.msg);
   else if (m.type === 'call') void call(m.id, m.fn, m.args);
 };
@@ -77,9 +78,10 @@ import json as _json
 _3o_kernel = Kernel(emit=_3o_emit, seed=${Math.floor(seed)}, on_cell_start=_3o_cell_start)
 `);
     kernel = py.globals.get('_3o_kernel');
-    const reference = JSON.parse(String(py.runPython('_json.dumps(api_reference())')));
     const version = String(py.runPython('sys.version.split()[0]'));
-    post({ type: 'ready', python: version, manifest: reference.entries, categories: reference.categories });
+    post({ type: 'ready', python: version });
+    // the reference waits until the graph has drawn (or a moment has passed)
+    setTimeout(sendManifest, 2000);
     void pump();
   } catch (err) {
     post({ type: 'boot-error', error: String((err as Error)?.stack || err) });
@@ -127,11 +129,23 @@ function enqueue(m: KernelMsg) {
   void pump();
 }
 
+let manifestSent = false;
+
+/** The threo reference for the Reference page, editor hovers and completions. */
+function sendManifest() {
+  if (manifestSent || !py) return;
+  manifestSent = true;
+  const reference = JSON.parse(String(py.runPython('_json.dumps(api_reference())')));
+  post({ type: 'manifest', manifest: reference.entries, categories: reference.categories });
+}
+
 async function pump() {
   if (pumping || !kernel || !py) return;
   pumping = true;
+  let handled = 0;
   try {
     while (queue.length) {
+      handled++;
       const m = queue.shift()!;
       if (interrupt) interrupt[0] = 0;
       if (m.type === 'sync') await preparePackages(m.cells);
@@ -149,6 +163,7 @@ async function pump() {
     }
   } finally {
     pumping = false;
+    if (handled) sendManifest();
   }
 }
 

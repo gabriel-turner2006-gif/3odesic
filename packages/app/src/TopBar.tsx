@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import logo from '../../../brand/logo-white.svg';
 import mark from '../../../brand/mark.svg';
 import * as I from './icons';
+import { useFlip } from './layout';
 import { bridge } from './state/bridge';
 import { emptyDoc, newSeed } from './state/doc';
 import { EXAMPLES } from './state/examples';
@@ -11,6 +12,8 @@ import { useStore } from './state/store';
 function Popover({ button, children, className }: { button: (open: boolean, toggle: () => void) => ReactNode; children: (close: () => void) => ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useFlip(open, pop);
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
@@ -27,7 +30,11 @@ function Popover({ button, children, className }: { button: (open: boolean, togg
   return (
     <div className="pop-anchor" ref={ref}>
       {button(open, () => setOpen(!open))}
-      {open ? <div className={'popover ' + (className ?? '')}>{children(() => setOpen(false))}</div> : null}
+      {open ? (
+        <div ref={pop} className={'popover ' + (className ?? '')}>
+          {children(() => setOpen(false))}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -37,21 +44,21 @@ function KernelStatus() {
   if (k.status === 'error') {
     return (
       <span className="status error" title={k.error}>
-        <I.Warning /> Python failed to start
+        <I.Warning /> <span className="label">Python failed to start</span>
       </span>
     );
   }
   if (k.status === 'booting') {
     return (
       <span className="status" data-testid="kernel-status">
-        <span className="spinner" /> {k.stage}
+        <span className="spinner" /> <span className="label">{k.stage}</span>
       </span>
     );
   }
   if (k.loading) {
     return (
       <span className="status busy" data-testid="kernel-status">
-        <span className="spinner" /> {k.loading}
+        <span className="spinner" /> <span className="label">{k.loading}</span>
       </span>
     );
   }
@@ -60,22 +67,64 @@ function KernelStatus() {
     <span className="status-group">
       <span className={'status' + (running ? ' busy' : '')} data-testid="kernel-status" title={bridge.kernel.isolated ? '' : 'Runaway code is stopped by restarting Python (this page is not cross-origin isolated)'}>
         {k.busy ? <span className="spinner" /> : <span className="ok-dot" />}
-        {k.busy ? 'running' : k.active > 0 ? `${k.active} running` : `Python ${k.python ?? ''}`}
+        <span className="label">{k.busy ? 'running' : k.active > 0 ? `${k.active} running` : `Python ${k.python ?? ''}`}</span>
       </span>
       {running ? (
         <button className="btn small stop" onClick={() => bridge.kernel.stop()} title="Stop (Ctrl+.)" data-testid="stop">
-          <I.Stop /> Stop
+          <I.Stop /> <span className="label">Stop</span>
         </button>
       ) : null}
     </span>
   );
 }
 
-export function TopBar() {
-  const title = useStore((s) => s.doc.title);
+/** Undo, redo, reroll and the graph settings: in the top bar, or in the cells toolbar on phones. */
+export function GraphTools() {
   const settings = useStore((s) => s.doc.settings);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
+  return (
+    <div className="tools">
+      <button className="icon-btn" title="Undo (⌘Z)" disabled={!canUndo} onClick={() => useStore.getState().undo()}>
+        <I.Undo />
+      </button>
+      <button className="icon-btn" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={() => useStore.getState().redo()}>
+        <I.Redo />
+      </button>
+      <button className="icon-btn" title="Reroll random numbers" data-testid="reroll" onClick={() => bridge.reroll(newSeed())}>
+        <I.Shuffle />
+      </button>
+      <Popover
+        className="menu settings"
+        button={(open, toggle) => (
+          <button className={'icon-btn' + (open ? ' on' : '')} title="Graph settings" onClick={toggle}>
+            <I.Gear />
+          </button>
+        )}
+      >
+        {() => (
+          <>
+            <label>
+              <input type="checkbox" checked={settings.grid} onChange={(e) => useStore.getState().setSettings({ grid: e.target.checked })} />
+              Grid
+            </label>
+            <label>
+              <input type="checkbox" checked={settings.axes} onChange={(e) => useStore.getState().setSettings({ axes: e.target.checked })} />
+              Axes
+            </label>
+            <label className={settings.grid ? '' : 'off'}>
+              <input type="checkbox" checked={settings.polar} disabled={!settings.grid} onChange={(e) => useStore.getState().setSettings({ polar: e.target.checked })} data-testid="polar-grid" />
+              Polar grid
+            </label>
+          </>
+        )}
+      </Popover>
+    </div>
+  );
+}
+
+export function TopBar({ stacked }: { stacked: boolean }) {
+  const title = useStore((s) => s.doc.title);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -172,42 +221,7 @@ export function TopBar() {
       <button className="ref-open" title="Every threo function, with examples" onClick={() => useStore.getState().openReference()} data-testid="open-reference">
         <I.Book /> <span>Reference</span>
       </button>
-      <div className="tools">
-        <button className="icon-btn" title="Undo (⌘Z)" disabled={!canUndo} onClick={() => useStore.getState().undo()}>
-          <I.Undo />
-        </button>
-        <button className="icon-btn" title="Redo (⇧⌘Z)" disabled={!canRedo} onClick={() => useStore.getState().redo()}>
-          <I.Redo />
-        </button>
-        <button className="icon-btn" title="Reroll random numbers" data-testid="reroll" onClick={() => bridge.reroll(newSeed())}>
-          <I.Shuffle />
-        </button>
-        <Popover
-          className="menu settings"
-          button={(open, toggle) => (
-            <button className={'icon-btn' + (open ? ' on' : '')} title="Graph settings" onClick={toggle}>
-              <I.Gear />
-            </button>
-          )}
-        >
-          {() => (
-            <>
-              <label>
-                <input type="checkbox" checked={settings.grid} onChange={(e) => useStore.getState().setSettings({ grid: e.target.checked })} />
-                Grid
-              </label>
-              <label>
-                <input type="checkbox" checked={settings.axes} onChange={(e) => useStore.getState().setSettings({ axes: e.target.checked })} />
-                Axes
-              </label>
-              <label className={settings.grid ? '' : 'off'}>
-                <input type="checkbox" checked={settings.polar} disabled={!settings.grid} onChange={(e) => useStore.getState().setSettings({ polar: e.target.checked })} data-testid="polar-grid" />
-                Polar grid
-              </label>
-            </>
-          )}
-        </Popover>
-      </div>
+      {stacked ? null : <GraphTools />}
       <input
         ref={fileInput}
         type="file"

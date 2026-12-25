@@ -115,13 +115,15 @@ export interface ApiCategory {
 }
 
 export type ToWorker =
-  | { type: 'init'; files: Record<string, string>; interrupt: SharedArrayBuffer | null; seed: number; base: string }
+  | { type: 'init'; interrupt: SharedArrayBuffer | null; seed: number; base: string }
   | { type: 'msg'; msg: KernelMsg }
   | { type: 'call'; id: number; fn: string; args: unknown[] };
 
 export type FromWorker =
   | { type: 'boot'; stage: string }
-  | { type: 'ready'; python: string; manifest: ApiEntry[]; categories: ApiCategory[] }
+  | { type: 'ready'; python: string }
+  /** The threo reference, sent just after the first run (it isn't needed to draw). */
+  | { type: 'manifest'; manifest: ApiEntry[]; categories: ApiCategory[] }
   | { type: 'boot-error'; error: string }
   | { type: 'busy'; origin: string }
   | { type: 'idle' }

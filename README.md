@@ -46,7 +46,7 @@ uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same pack
 ## Using the app
 
 - **Enter** after a complete statement makes a new cell. Enter after `:` or inside brackets continues the cell, and an empty line ends an indented block, as in the Python REPL. **Shift+Enter** always inserts a newline, **⌘/Ctrl+Enter** runs the cell with no time limit, and **Backspace** in an empty cell deletes it.
-- **Moving cells.** Drag a cell by its number tab to move it. Drop it between other cells, or into and out of folders. At the end of an open folder, the pointer's left–right position decides whether the cell goes inside the folder or after it. Dropping onto a collapsed folder adds the cell to it. A folder moves with everything in it. **Alt+↑/↓** moves the current cell from the keyboard.
+- **Moving cells.** Drag a cell by its number tab to move it. Drop it between other cells, or into and out of folders. At the end of an open folder, the pointer's left–right position decides whether the cell goes inside the folder or after it. Dropping onto a collapsed folder adds the cell to it. A folder moves with everything in it. **Alt+↑/↓** moves the current cell from the keyboard. On a touchscreen, press and hold the tab until it lights up, then drag; a quick swipe over the tabs scrolls the list instead.
 - **Reactivity.** Editing a cell re-runs it and the cells that depend on it, in dependency order, so cells can come in any order. A name defined by two cells is an error, as in Desmos. Top-level loop variables (`for j in ...`) are scratch, though, so any number of cells can loop over `j`. Mutating an object (`P[0] = (1, 2)`, `P.append(...)`, dragging a point, a `@threo.loop` tick) re-runs the cells that read it.
 - **Programs.** A `@threo.loop` is how something runs over time, the counterpart of Desmos's ticker. Its cell shows play/pause, step (one frame) and reset controls, plus a frame counter. `autoplay=False` starts it paused, and returning `False` from the function stops it (for example once an algorithm converges). Reset re-runs the cells the loop depends on, and because random numbers are stable that restores the exact starting state. The k-means example shows the pattern.
 - **Functions are values you can do math on.** After `def f(x): ...`, `threo.plot(f**2)`, `threo.plot(a*f)`, `f + g`, `threo.sin(f)` and `f @ g` (meaning f(g(x))) are new functions, and `f` itself doesn't change. `threo.derivative(f)` is a function too. Locally, wrap a function with `@threo.fn` to get the same behaviour. Exported scripts do this for you.
@@ -58,6 +58,7 @@ uv venv && uv pip install -e . pytest ruff     # or -e ".[ml]" for the same pack
 - **Randomness is stable.** Each cell's random numbers stay the same until you press the shuffle button (reroll), so editing an unrelated cell never reshuffles your data.
 - **Runaway code.** A run started by typing or dragging that takes more than about 1.5 s is paused, and the cell shows "Run anyway". **Stop** (or ⌘/Ctrl+.) interrupts anything.
 - **The colour dot** hides or shows a cell's plots; right-click it to pick a colour. Click a point on the graph to highlight its cell, and double-click a draggable point to type exact coordinates.
+- **Phones and tablets.** Wider than about 700 px (tablets, phones on their side, desktop), the cells sit beside the graph; drag the divider to resize, and the ‹ button hides them. On a phone held upright the graph sits above the cells, as in Desmos's phone app: drag the cell toolbar up or down to give either more room, and the ▾ button hides the cells. While you type in a cell, a strip of Python keys (indent, brackets, `:`, `=`, `threo.`, operators and arrow keys) sits above the keyboard.
 - **Files.** Graphs autosave in the browser. The ☰ menu saves and opens `.3o.json` files and opens `.py` files. **Export Python** writes a script with the cells in dependency order, which runs with the local `threo` package. Opening an exported script splits it back into its code cells (folders and notes are not kept).
 
 ## Packages
@@ -105,7 +106,7 @@ The browser and local Python both draw through the same scene protocol and the s
 
 ## Deploy
 
-https://3odesic.com is served by Cloudflare Workers as static files only: Python runs in each visitor's browser, so there is no server to scale, and Cloudflare serves static files free with no bandwidth limit. A first visit downloads about 17.5 MB (Python and numpy); after that the service worker serves the app from the browser's cache.
+https://3odesic.com is served by Cloudflare Workers as static files only: Python runs in each visitor's browser, so there is no server to scale, and Cloudflare serves static files free with no bandwidth limit. A first visit downloads about 10 MB, nearly all of it Python and numpy (Cloudflare compresses them; they are 17.5 MB unpacked); after that the service worker serves the app from the browser's cache.
 
 ```sh
 npx wrangler login   # once per machine

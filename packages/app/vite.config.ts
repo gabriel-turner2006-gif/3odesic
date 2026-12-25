@@ -99,7 +99,8 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), threoSources(), serviceWorker()],
-  worker: { format: 'es' },
+  // the threo sources go to the Python worker, not into the page's bundle
+  worker: { format: 'es', plugins: () => [threoSources()] },
   server: { headers: ISOLATION_HEADERS, port: 5173 },
   preview: { headers: ISOLATION_HEADERS },
   optimizeDeps: { exclude: ['pyodide'] },

@@ -433,6 +433,8 @@ test('a neural network keeps training while its points are dragged', async ({ pa
 test('the reference lists every threo name, searches, and adds examples to the graph', async ({ page }) => {
   await page.goto('./?fresh');
   await ready(page);
+  // the reference arrives just after the first run
+  await page.waitForFunction(() => (window as any).__3o.store.getState().manifest.length > 0);
   const manifest = await page.evaluate(() => (window as any).__3o.store.getState().manifest.length);
   await page.getByTestId('open-reference').click();
   const ref = page.getByTestId('reference');

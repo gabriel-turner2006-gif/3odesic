@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import * as I from '../icons';
+import { useFlip } from '../layout';
 import type { CellResult } from '../kernel/protocol';
 import { numberCell, type Cell } from '../state/doc';
 import { useStore } from '../state/store';
@@ -194,13 +195,23 @@ const CellRow = memo(function CellRow({ cell, index, dragging, dropInto, onTabDo
   const errorLine = showError ? (r?.error?.line ?? null) : showSyntax ? (r?.syntax?.line ?? null) : null;
   const status = showError || showSyntax ? 'error' : r?.status ?? 'idle';
   const nested = !!cell.parent;
+  const tab = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = tab.current;
+    if (!el) return;
+    const hold = (e: TouchEvent) => {
+      if (document.body.classList.contains('holding-cell')) e.preventDefault();
+    };
+    el.addEventListener('touchmove', hold, { passive: false });
+    return () => el.removeEventListener('touchmove', hold);
+  }, []);
   return (
     <div
       className={['cell', cell.type, isActive ? 'active' : '', nested ? 'nested' : '', 'st-' + status, dragging ? 'dragging' : '', dropInto ? 'drop-into' : ''].join(' ')}
       data-cell-id={cell.id}
       data-testid="cell"
     >
-      <div className="tab" title="Drag to move" data-testid="cell-tab" onPointerDown={(e) => onTabDown(cell.id, e)}>
+      <div className="tab" ref={tab} title="Drag to move" data-testid="cell-tab" onPointerDown={(e) => onTabDown(cell.id, e)}>
         <span className="num">{index + 1}</span>
         <ColorDot cell={cell} result={r} />
       </div>
@@ -229,6 +240,8 @@ const CellRow = memo(function CellRow({ cell, index, dragging, dropInto, onTabDo
 function AddMenu() {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useFlip(open, pop);
   useEffect(() => {
     if (!open) return;
     const close = (e: PointerEvent) => {
@@ -249,7 +262,7 @@ function AddMenu() {
         <I.Plus />
       </button>
       {open ? (
-        <div className="popover menu">
+        <div className="popover menu" ref={pop}>
           <button onClick={() => add('code')}>
             <I.Code /> Code
           </button>
@@ -297,6 +310,16 @@ function useCellDrag(list: React.RefObject<HTMLDivElement | null>) {
       let target: DropTarget | null = null;
       let raf = 0;
       const block = blockIds(useStore.getState().doc.cells, id);
+      // Touch: a swipe on the tab scrolls the list, so a cell is picked up by holding it first.
+      const touch = e.pointerType === 'touch';
+      let held = false;
+      const hold = touch
+        ? setTimeout(() => {
+            held = true;
+            document.body.classList.add('holding-cell');
+            navigator.vibrate?.(8);
+          }, 350)
+        : null;
 
       const measure = () => {
         const box = el.getBoundingClientRect();
@@ -324,7 +347,8 @@ function useCellDrag(list: React.RefObject<HTMLDivElement | null>) {
       const move = (ev: PointerEvent) => {
         last = { x: ev.clientX, y: ev.clientY };
         if (!active) {
-          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < (touch ? 8 : 5)) return;
+          if (touch && !held) return end(false); // moved before the hold: the list scrolls instead
           active = true;
           document.body.classList.add('dragging-cell');
           raf = requestAnimationFrame(tick);
@@ -337,10 +361,11 @@ function useCellDrag(list: React.RefObject<HTMLDivElement | null>) {
         window.removeEventListener('pointercancel', cancel);
         window.removeEventListener('keydown', esc);
         cancelAnimationFrame(raf);
-        document.body.classList.remove('dragging-cell');
+        if (hold) clearTimeout(hold);
+        document.body.classList.remove('dragging-cell', 'holding-cell');
         const s = useStore.getState();
         if (active && commit && target) s.moveTo(id, target.before, target.parent);
-        else if (!active && commit) s.requestFocus(id);
+        else if (!active && !held && commit) s.requestFocus(id);
         setDrag(null);
       };
       const up = () => end(true);
@@ -356,7 +381,16 @@ function useCellDrag(list: React.RefObject<HTMLDivElement | null>) {
   return { drag, onTabDown };
 }
 
-export function CellList() {
+interface ListProps {
+  /** Extra buttons after Add (the graph tools on phones). */
+  tools?: ReactNode;
+  /** A button at the right end of the toolbar. */
+  trailing?: ReactNode;
+  /** Phones: dragging the toolbar resizes the graph above it. */
+  onGrab?: (e: ReactPointerEvent) => void;
+}
+
+export function CellList({ tools, trailing, onGrab }: ListProps = {}) {
   const doc = useStore((s) => s.doc);
   const cells = visibleCells(doc);
   const list = useRef<HTMLDivElement>(null);
@@ -365,8 +399,15 @@ export function CellList() {
   const t = drag?.target;
   return (
     <div className="cell-panel">
-      <div className="cell-toolbar">
+      <div
+        className={'cell-toolbar' + (onGrab ? ' grab' : '')}
+        data-testid="cell-toolbar"
+        onPointerDown={onGrab ? (e) => !(e.target as HTMLElement).closest('button, .popover') && onGrab(e) : undefined}
+      >
         <AddMenu />
+        {tools}
+        <span className="toolbar-space">{onGrab ? <span className="grabber" /> : null}</span>
+        {trailing}
       </div>
       <div className="cells" data-testid="cells" ref={list}>
         {cells.map((c) => (
