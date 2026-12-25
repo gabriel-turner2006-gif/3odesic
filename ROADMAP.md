@@ -6,6 +6,7 @@ Where 3odesic is going, and the product decisions that shape it.
 
 - **3odesic controls all AI model access.** Every model call goes through a gateway that 3odesic runs. Users never bring, paste or see an API key. The gateway holds the provider keys and handles sign-in, rate limits and metering.
 - **AI credits across providers (later).** People will buy AI credits from 3odesic and spend them on models from many providers through one `threo` API. The gateway is where provider routing, pricing and billing live, so cells never depend on a single provider.
+- **Decision models as well as language models.** The gateway also serves "system 1" decision models, such as those from TypeSafe. These return probability arrays rather than text and are fast and cheap enough to act as decision gates inside a running process. In `threo` their output is an array, which can be plotted and computed with like any other.
 - **Built for advanced computation and machine learning.** Graphs are expected to do serious numerical work and ML, not only plotting. The browser runtime ships a scientific and ML package set (see [Packages](README.md#packages)), and anything it can't do moves to hosted compute (below).
 - **The canvas never waits on anything slow.** Code-to-visual in a frame is what makes 3odesic worth using, so it holds for ML too. Work that fits in a frame runs live. Anything slower runs off to the side and streams results into the graph as they arrive. While it does, the graph keeps showing the last result, marked as updating, and never blocks.
 
@@ -55,21 +56,29 @@ Run models that were trained elsewhere, in a worker with ONNX Runtime Web and We
 
 PyTorch, JAX, GPUs, big datasets and long runs go to a job on 3odesic's servers, paid for with credits. A job is a value in the graph: its loss curve, metrics and checkpoints stream in as they are produced, and cells that read them update as they arrive. A finished checkpoint can be pulled back into layer 2 to run live in the browser.
 
-## Next
+## Order of work
+
+Agreed on 2026-12-24. Each step goes on its own branch.
+
+1. **`threo` on PyPI.** Anyone can `pip install threo`, and what they make opens in the browser.
+2. **Share links.** Publishing a read-only copy of a graph at a link that opens straight into it.
+3. **Accounts and cloud save.** Easy sign-in, graphs saved to an account, and share links their owner can update.
+4. **3D:** a three.js renderer, `threo.plot3d`, surfaces and orbit controls, on the same scene protocol.
+5. **Java, then other languages**, on the same scene protocol.
+
+The AI gateway needs accounts (to meter use and charge for it), so it comes after step 3. Its exact place is not decided yet.
+
+## Also planned (not yet in the order)
 
 - **Faster start.** Python is ready 4–7 s after opening the page, mostly the Pyodide runtime starting. Options: start from a saved Pyodide memory snapshot with numpy and `threo` already imported; draw the last graph from a saved scene while Python starts (the renderer already accepts a snapshot); cache `threo`'s compiled bytecode. Measure on real phones (Safari and Chrome on iOS and Android); the audit used Chromium with an emulated phone, which doesn't slow the worker down.
-
-- **3D:** a three.js renderer, `threo.plot3d`, surfaces and orbit controls, on the same scene protocol.
 - **Degrees:** a graph setting that makes the trig functions, `P.theta`, polar plots and the polar grid's labels use degrees instead of radians, as Desmos does.
-
-## Later
-
 - **AI in graphs (`threo.ai`), through the 3odesic gateway:**
   - one-off requests whose answers are values in the graph (structured output, e.g. a `PointArray`);
+  - decisions from "system 1" models (see Decisions): a probability array per call, fast and cheap enough to gate every step of a `@threo.loop`;
   - agents whose tools are the graph itself: read cells and values, edit or add cells, move sliders, look at the rendered graph. Their edits appear live, can be undone, and need approval at first.
   - Because cells re-run as you type, AI calls must never fire on every keystroke: results are cached by prompt, inputs and model, calls run only when asked for, and each shows its cost.
 - **AI credits and multiple model providers** (see Decisions).
 - **Hosted compute** for work the browser can't do: PyTorch, TensorFlow and JAX, GPUs, more than about 4 GB of memory, several cores (see layer 3 above). The kernel already talks to the app through messages, so a server-side kernel running the same `kernel.py` can stand in for the in-browser one.
 - **Show matplotlib figures in cells** (not wired up yet).
 - **Packages:** an explicit `threo.install("name")` for pure-Python packages from PyPI (never automatic, so a typo can't pull in the wrong package), and a per-graph package list saved in the file so shared graphs load the same versions.
-- More languages on the same scene protocol, tables, sharing and cloud save, an interactive local server for `threo.plot`, and publishing `threo` to PyPI (check the name is free first).
+- **Tables**, as in Desmos.
