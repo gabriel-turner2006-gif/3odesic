@@ -48,4 +48,4 @@ pip install "threo[science]"   # scipy, sympy, pandas, statsmodels, networkx, ma
 pip install "threo[ml]"        # the above, plus scikit-learn, xgboost, lightgbm, scikit-image, pillow
 ```
 
-MIT licensed. Source and roadmap: [github.com/gabriel-turner2006-gif/3odesic](https://github.com/gabriel-turner2006-gif/3odesic).
+MIT licensed, copyright the 3odesic authors. The 3odesic name and logo are not covered by the licence. Source and roadmap: [github.com/gabriel-turner2006-gif/3odesic](https://github.com/gabriel-turner2006-gif/3odesic).

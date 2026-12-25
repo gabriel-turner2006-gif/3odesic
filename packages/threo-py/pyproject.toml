@@ -5,6 +5,7 @@ description = "Desmos-style math, data and live plotting for Python: the standar
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+authors = [{ name = "the 3odesic authors" }]
 license-files = ["LICENSE"]
 dependencies = ["numpy>=1.24"]
 keywords = ["graphing", "plotting", "desmos", "math", "education", "visualization"]

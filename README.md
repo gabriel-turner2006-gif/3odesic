@@ -129,6 +129,12 @@ The domain is registered at Porkbun and its nameservers point to Cloudflare, whi
 
 The tag runs the tests, builds the package, checks that the tag matches the version, and uploads it. PyPI trusts this workflow directly (trusted publishing), so there is no API token to keep. PyPI never accepts the same version twice, so a mistake means a new version number.
 
+## Licence and trademarks
+
+The code in this repository (`threo`, the renderer, the scene protocol and the app) is released under the [MIT licence](LICENSE), copyright [the 3odesic authors](AUTHORS). Anyone can use it, change it and build on it, commercially too. 3odesic's paid services (the AI gateway and credits, hosted compute, accounts and cloud storage) will run from a separate, private repository.
+
+The 3odesic name and logo are not covered by the licence. That includes the files in [brand/](brand/) and the logo wherever it appears, such as the app icons. A fork or another project built from this code needs its own name and logo. Saying that it is based on 3odesic, or works with it, is fine.
+
 ## Notes
 
 - **Node 22.8.** `pnpm-workspace.yaml` sets `nodeVersion: 22.12.0` so pnpm installs Vite's native bindings on this machine's Node 22.8. Once Node is upgraded to ≥ 22.12, that line can go.
