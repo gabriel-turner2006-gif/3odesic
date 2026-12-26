@@ -4,10 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/fetch-pyodide.mjs --if-missing && vite",
-    "build": "node scripts/fetch-pyodide.mjs --if-missing && pnpm typecheck && vite build",
+    "dev": "node scripts/fetch-pyodide.mjs --if-missing && NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' vite",
+    "build": "node scripts/fetch-pyodide.mjs --if-missing && pnpm typecheck && vite build && vite build --mode run",
     "build:local": "pnpm typecheck && vite build --mode localapp",
-    "preview": "vite preview --port 4173 --strictPort",
+    "preview": "NODE_OPTIONS='--experimental-sqlite --disable-warning=ExperimentalWarning' vite preview --port 4173 --strictPort",
     "fetch-pyodide": "node scripts/fetch-pyodide.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",

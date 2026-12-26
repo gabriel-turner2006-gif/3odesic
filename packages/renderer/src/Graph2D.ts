@@ -237,9 +237,35 @@ export class Graph2D {
     });
   }
 
+  /**
+   * The graph as a picture of `width`×`height` CSS pixels, `scale` device pixels each (a link's
+   * preview is 600×315 at 2×). It is centred where the screen is, and shows as much of what the
+   * screen shows as fits the picture's shape. The selection and highlight aren't drawn.
+   */
+  picture(width: number, height: number, scale = 2): HTMLCanvasElement {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas 2d context unavailable');
+    const vp = new Viewport();
+    vp.resize(width, height);
+    vp.cx = this.vp.cx;
+    vp.cy = this.vp.cy;
+    // covering the picture: curves are worked out for what the screen shows, so nothing beyond it
+    vp.scale = this.vp.scale * Math.max(width / this.vp.width, height / this.vp.height);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    this.paint(ctx, vp, false);
+    return canvas;
+  }
+
   private draw(): void {
-    const { ctx, vp } = this;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.paint(this.ctx, this.vp, true);
+  }
+
+  /** Draw the graph; `live` adds what only the screen shows (strokes being drawn, the selection). */
+  private paint(ctx: CanvasRenderingContext2D, vp: Viewport, live: boolean): void {
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, vp.width, vp.height);
     drawGrid(ctx, vp, this.showGrid, this.showAxes, this.showPolar);
@@ -250,8 +276,9 @@ export class Graph2D {
       const owner = o.owner ?? '';
       if (hidden && hidden.has(owner)) continue;
       const color = colors?.get(owner) ?? o.style.color ?? '#262626';
-      drawObject(ctx, vp, o, { color, highlighted: !!owner && owner === this.highlight });
+      drawObject(ctx, vp, o, { color, highlighted: live && !!owner && owner === this.highlight });
     }
+    if (!live) return;
     this.drawStrokesInProgress();
     const sel = this.selected();
     if (sel) {

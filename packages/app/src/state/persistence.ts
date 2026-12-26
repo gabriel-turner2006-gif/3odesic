@@ -1,43 +1,8 @@
-import { get, set } from 'idb-keyval';
 import { bridge } from './bridge';
 import { server, useLocalFile, type FileInfo } from '../local';
 import { docFromScript, emptyDoc, parseDoc, toPython, type GraphDoc } from './doc';
+import { startGraph } from './graphs';
 import { useStore } from './store';
-
-const KEY = '3o:current';
-/** The graph's files, saved apart from the rest: they can be large and rarely change. */
-const FILES_KEY = '3o:current-files';
-
-/** The graph saved in this browser, if any. */
-export async function loadSaved(): Promise<GraphDoc | null> {
-  try {
-    const text = await get<string>(KEY);
-    if (!text) return null;
-    const files = await get<Record<string, string>>(FILES_KEY);
-    const doc = parseDoc(text);
-    return files && Object.keys(files).length ? parseDoc(JSON.stringify({ ...doc, files })) : doc;
-  } catch {
-    return null;
-  }
-}
-
-/** Save the document to IndexedDB shortly after each change. */
-export function startAutosave(): void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let savedFiles: GraphDoc['files'] | null = null;
-  useStore.subscribe((s, prev) => {
-    if (s.doc === prev.doc) return;
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      const { files, ...doc } = useStore.getState().doc;
-      void set(KEY, JSON.stringify(doc)).catch(() => {});
-      if (files !== savedFiles) {
-        savedFiles = files;
-        void set(FILES_KEY, files ?? {}).catch(() => {});
-      }
-    }, 400);
-  });
-}
 
 function download(name: string, text: string, type: string): void {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -74,7 +39,8 @@ export async function exportPython(): Promise<void> {
   download(`${fileBase(doc.title)}.py`, toPython(doc, order, fns), 'text/x-python');
 }
 
-/** Open a `.3o.json` graph, or a `.py` file (split into cells at `# %%` markers or statements). */
+/** Open a `.3o.json` graph, or a `.py` file (split into cells at `# %%` markers or statements),
+ * as a new graph in the list. */
 export async function openFile(file: File): Promise<void> {
   const text = await file.text();
   if (file.name.endsWith('.py')) {
@@ -84,10 +50,10 @@ export async function openFile(file: File): Promise<void> {
     } catch {
       parts = [text];
     }
-    useStore.getState().setDoc(docFromScript(file.name.replace(/\.py$/, ''), parts));
+    await startGraph(docFromScript(file.name.replace(/\.py$/, ''), parts), { keep: true });
     return;
   }
-  useStore.getState().setDoc(parseDoc(text));
+  await startGraph(parseDoc(text), { keep: true });
 }
 
 // -- the local app: the graph is a file in a folder, saved as it changes ----------------------

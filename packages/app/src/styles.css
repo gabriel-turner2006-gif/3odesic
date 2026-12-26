@@ -1056,6 +1056,212 @@ body.dragging-cell * {
   height: 15px;
 }
 
+/* -- share links -------------------------------------------------------------- */
+
+.share-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin: 0 4px 0 0;
+  padding: 0 13px 0 11px;
+  border: none;
+  border-radius: 15px;
+  background: var(--accent);
+  color: #fff;
+  font: 500 13px var(--ui);
+  cursor: pointer;
+}
+.share-open:hover,
+.share-open.on {
+  background: #3a7dd0;
+}
+.share-open svg {
+  width: 15px;
+  height: 15px;
+}
+.app.stacked .share-open span {
+  display: none;
+}
+.app.stacked .share-open {
+  width: 34px;
+  height: 30px;
+  margin: 0 2px;
+  padding: 0;
+  justify-content: center;
+}
+.popover.share-pop {
+  left: auto;
+  right: 0;
+  width: 380px;
+  padding: 12px;
+}
+.share-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font: 13px var(--ui);
+}
+.share-preview {
+  aspect-ratio: 1200 / 630;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f6f7f9;
+}
+.share-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.share-note {
+  margin: 0;
+  color: #555;
+  line-height: 1.4;
+}
+.share-link {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.share-link > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: #888;
+}
+.share-link input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  border: 1px solid #cfd3da;
+  border-radius: 6px;
+  color: #222;
+  font: 13px var(--mono);
+}
+.btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+.btn.primary:hover {
+  background: #3a7dd0;
+}
+.btn.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.btn.wide {
+  justify-content: center;
+  width: 100%;
+  padding: 7px 12px;
+  font-size: 14px;
+}
+.share-actions {
+  display: flex;
+  justify-content: space-between;
+}
+.link-btn {
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: 13px var(--ui);
+  text-align: left;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.link-btn.danger {
+  margin-left: auto;
+  color: var(--err);
+}
+.share-all {
+  align-self: flex-start;
+  color: #666;
+}
+.share-error {
+  margin: 0;
+  color: var(--err);
+  line-height: 1.4;
+}
+.share-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #555;
+  font: 600 13px var(--ui);
+  cursor: pointer;
+}
+.share-back svg {
+  width: 15px;
+  height: 15px;
+}
+.share-list {
+  display: flex;
+  flex-direction: column;
+}
+.share-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid #f0f0f2;
+}
+.share-row a {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  padding: 7px 2px;
+  color: #222;
+  text-decoration: none;
+}
+.share-row a:hover span:first-child {
+  text-decoration: underline;
+}
+.share-row a span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-when {
+  flex: none;
+  margin-left: auto;
+  color: #999;
+  font-size: 12px;
+}
+
+/* a message over the graph (a link that couldn't be opened) */
+.notice {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100% - 24px));
+  padding: 8px 8px 8px 12px;
+  border: 1px solid #f0d7a8;
+  border-radius: 8px;
+  background: #fff8e8;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  color: #4a3b16;
+  font: 13px var(--ui);
+  line-height: 1.4;
+  transform: translateX(-50%);
+}
+.notice > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #b7791f;
+}
+
 .ref {
   position: fixed;
   inset: 0;
@@ -1677,6 +1883,30 @@ body.holding-cell .cell .tab {
 .menu .file-row .file-remove svg {
   width: 14px;
   height: 14px;
+}
+/* -- graphs kept in this browser -------------------------------------------------------------- */
+.file-menu {
+  min-width: 240px;
+}
+.graph-row {
+  max-width: 340px;
+}
+.menu .graph-row.current .file-name {
+  color: #222;
+  font-weight: 600;
+  cursor: default;
+}
+.menu .graph-row.current .file-name:hover {
+  background: none;
+}
+.menu-count {
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: #eef1f6;
+  color: #666;
+  font-size: 12px;
+  line-height: 18px;
 }
 .drop-zone {
   position: fixed;

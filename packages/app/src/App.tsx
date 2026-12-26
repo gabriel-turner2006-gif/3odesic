@@ -9,12 +9,27 @@ import { GraphTools, TopBar } from './TopBar';
 import { LOCAL } from './local';
 import { addFiles } from './state/files';
 import { openFile } from './state/persistence';
+import { notify, useNotice } from './state/notice';
 import { useStore } from './state/store';
 
 const MIN_PANEL = 280;
 /** Phones: the graph's share of the height, between these. */
 const MIN_SPLIT = 0.18;
 const MAX_SPLIT = 0.8;
+
+function Notice() {
+  const text = useNotice((s) => s.text);
+  if (!text) return null;
+  return (
+    <div className="notice" role="status" data-testid="notice">
+      <I.Warning />
+      <span>{text}</span>
+      <button className="icon-btn" title="Close" onClick={() => notify(null)}>
+        <I.Close />
+      </button>
+    </div>
+  );
+}
 
 /** Files dropped on the page: a graph (or a script) opens; anything else is data, added to the
  * graph (or, with the `threo` command, to its folder) with a cell that opens it. */
@@ -165,6 +180,7 @@ export function App() {
         />
         <section className="graph-wrap" style={stacked && !collapsed ? { flexBasis: `${split * 100}%` } : undefined}>
           <GraphView />
+          <Notice />
           {collapsed && !stacked ? (
             <button className="expand-panel icon-btn" title="Show cells" onClick={() => setCollapsed(false)}>
               <I.ChevronRight />

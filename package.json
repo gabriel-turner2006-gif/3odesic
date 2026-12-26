@@ -12,7 +12,7 @@
     "test:py": "cd packages/threo-py && uv run --no-sync pytest -q",
     "test:e2e": "pnpm --filter @3odesic/app test:e2e",
     "setup:pyodide": "pnpm --filter @3odesic/app fetch-pyodide",
-    "release": "pnpm build && wrangler deploy && wrangler deploy --config deploy/www-redirect.jsonc"
+    "release": "pnpm build && wrangler d1 migrations apply 3odesic --remote && wrangler deploy --config deploy/run.jsonc && wrangler deploy && wrangler deploy --config deploy/www-redirect.jsonc"
   },
   "packageManager": "pnpm@12.21.0",
   "devDependencies": {

@@ -14,7 +14,7 @@ export default defineConfig({
     acceptDownloads: true,
   },
   webServer: {
-    command: 'npx vite preview --port 4173 --strictPort',
+    command: 'pnpm preview',
     url: 'http://localhost:4173/',
     reuseExistingServer: true,
     timeout: 60_000,

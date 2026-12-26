@@ -1,0 +1,18 @@
+// Cloudflare Worker that serves 3odesic.run: the page that runs a graph's Python (run.html), in
+// a frame inside 3odesic.com. Graph code runs here, on a site of its own, so a graph someone
+// shares can't read or change what the visitor keeps on 3odesic.com. Static files only, built
+// into packages/app/dist-run by `vite build --mode run`, whose _headers and _redirects apply.
+// Deployed by `pnpm release` before the app, so the app never asks for a frame that isn't there.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "3odesic-run",
+  "compatibility_date": "2026-11-04",
+  "assets": {
+    "directory": "../packages/app/dist-run",
+    // run.html is asked for by name, and nothing else is a page
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "workers_dev": false,
+  "routes": [{ "pattern": "3odesic.run", "custom_domain": true }]
+}

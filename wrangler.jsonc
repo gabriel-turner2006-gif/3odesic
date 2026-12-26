@@ -1,13 +1,28 @@
-// Cloudflare Worker that serves 3odesic.com: the built app (packages/app/dist) as static
-// files, with no Worker code, so requests are free and unlimited. public/_headers still applies.
+// Cloudflare Worker that serves 3odesic.com: the built app (packages/app/dist) as static files,
+// free and unlimited, plus share links. Only /api/* and /g/* run Worker code
+// (packages/app/worker/index.ts); public/_headers applies to everything else.
 // Deploy with `pnpm release` (README, "Deploy").
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "3odesic",
+  "main": "./packages/app/worker/index.ts",
   "compatibility_date": "2026-11-04",
   "assets": {
-    "directory": "./packages/app/dist"
+    "directory": "./packages/app/dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/g/*"]
   },
+  // shared graphs and their preview pictures
+  "r2_buckets": [{ "binding": "GRAPHS", "bucket_name": "3odesic-graphs" }],
+  // their titles, the hashes of their keys, and the totals that keep sharing free
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "3odesic",
+      // "database_id": printed by `npx wrangler d1 create 3odesic` (README, "Deploy")
+      "migrations_dir": "./packages/app/worker/migrations"
+    }
+  ],
   // Saved graphs live in the browser per address, so the app has exactly one:
   // no *.workers.dev copy, and www redirects here (deploy/www-redirect.jsonc).
   "workers_dev": false,

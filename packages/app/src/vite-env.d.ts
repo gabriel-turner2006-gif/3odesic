@@ -8,7 +8,8 @@ declare module 'virtual:threo-sources' {
   export const binary: Record<string, string>;
 }
 
-/** The way to Python for this build: a Pyodide worker (website) or a WebSocket (local app). */
+/** The way to Python for this build: a frame from 3odesic.run with a Pyodide worker (website),
+ * a worker in the page (dev server) or a WebSocket (local app). */
 declare module 'virtual:3o-channel' {
   export const INTERRUPTIBLE: boolean;
   export const openChannel: import('./kernel/channel').OpenChannel;

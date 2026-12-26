@@ -1,5 +1,6 @@
 # Static hosts that read _headers (Cloudflare Workers and Pages, Netlify): cross-origin isolation lets
-# 3odesic interrupt runaway Python. Elsewhere the service worker adds these headers itself.
+# 3odesic interrupt runaway Python. Python runs in a frame from 3odesic.run, which can only be
+# isolated inside a page that is. Elsewhere the service worker adds these headers itself.
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp

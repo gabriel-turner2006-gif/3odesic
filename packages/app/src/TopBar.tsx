@@ -8,8 +8,10 @@ import { emptyDoc, newSeed } from './state/doc';
 import { EXAMPLES } from './state/examples';
 import { LOCAL, server, useLocalFile, type FolderFile } from './local';
 import { addFiles, downloadFile, fileSize, removeFile } from './state/files';
+import { ago, deleteGraph, openGraph, startGraph, useGraphs } from './state/graphs';
 import { exportPython, newLocal, openFile, openLocal, saveFile, saveLocal } from './state/persistence';
 import { useStore } from './state/store';
+import { SharePanel } from './SharePanel';
 
 const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 /** The shortcut key as the computer writes it. */
@@ -177,6 +179,115 @@ function GraphFiles() {
   );
 }
 
+/** The graphs kept in this browser, newest first: open one, or delete it. */
+function YourGraphs({ close }: { close: () => void }) {
+  const { list, current } = useGraphs();
+  return (
+    <>
+      <div className="menu-sep first" title="Saved in this browser as you work. A graph you open is added once you change it.">
+        Your graphs
+      </div>
+      {list.map((g) => (
+        <div className={'file-row graph-row' + (g.id === current ? ' current' : '')} key={g.id} data-testid="your-graph">
+          <button
+            className="file-name"
+            disabled={g.id === current}
+            aria-current={g.id === current ? 'true' : undefined}
+            onClick={() => {
+              void openGraph(g.id).catch(failed(`Couldn't open ${g.title}`));
+              close();
+            }}
+          >
+            <span>{g.title || 'Untitled graph'}</span>
+            <span className="file-size">{g.id === current ? 'open' : ago(g.at)}</span>
+          </button>
+          <button
+            className="file-remove"
+            title={`Delete ${g.title || 'Untitled graph'} from this browser`}
+            onClick={() => {
+              if (confirm(`Delete "${g.title || 'Untitled graph'}" from this browser? This can't be undone.`)) void deleteGraph(g.id).catch(failed("Couldn't delete it"));
+            }}
+          >
+            <I.Close />
+          </button>
+        </div>
+      ))}
+      {list.length ? null : <div className="menu-empty">None yet. A graph is kept here once you change it.</div>}
+    </>
+  );
+}
+
+/** The website's menu. */
+function WebMenu({ close, addFile, openFile }: { close: () => void; addFile: () => void; openFile: () => void }) {
+  const [graphs, setGraphs] = useState(false);
+  const count = useGraphs((s) => s.list.length);
+  if (graphs) return <YourGraphs close={close} />;
+  return (
+    <>
+      <button
+        onClick={() => {
+          void startGraph(emptyDoc());
+          close();
+        }}
+      >
+        New graph
+      </button>
+      <button data-testid="open-graphs" onClick={() => setGraphs(true)}>
+        Your graphs… {count ? <span className="menu-count">{count}</span> : null}
+      </button>
+      <button
+        onClick={() => {
+          openFile();
+          close();
+        }}
+      >
+        Open a file… <kbd>{MOD}O</kbd>
+      </button>
+      <button
+        title="Download this graph as a .3o.json file"
+        onClick={() => {
+          saveFile();
+          close();
+        }}
+      >
+        Download a copy <kbd>{MOD}S</kbd>
+      </button>
+      <button
+        data-testid="export-py"
+        onClick={() => {
+          void exportPython();
+          close();
+        }}
+      >
+        Export Python (.py)
+      </button>
+      <button
+        data-testid="add-file"
+        title="Data for cells to open (CSV, JSON, images…): saved with the graph. You can also drop files on the page."
+        onClick={() => {
+          addFile();
+          close();
+        }}
+      >
+        Add a file…
+      </button>
+      <GraphFiles />
+      <div className="menu-sep">Examples</div>
+      {EXAMPLES.map((ex) => (
+        <button
+          key={ex.name}
+          onClick={() => {
+            void startGraph(ex.make());
+            close();
+          }}
+        >
+          {ex.name}
+        </button>
+      ))}
+    </>
+  );
+}
+
 /** The local app's menu: graphs are files in the folder `threo` was started in. */
 function LocalMenu({ close, addFile }: { close: () => void; addFile: () => void }) {
   const [files, setFiles] = useState<FolderFile[] | null>(null);
@@ -335,68 +446,7 @@ export function TopBar({ stacked }: { stacked: boolean }) {
         )}
       >
         {(close) =>
-          LOCAL ? (
-            <LocalMenu close={close} addFile={addFile} />
-          ) : (
-          <>
-            <button
-              onClick={() => {
-                useStore.getState().setDoc(emptyDoc());
-                close();
-              }}
-            >
-              New graph
-            </button>
-            <button
-              onClick={() => {
-                fileInput.current?.click();
-                close();
-              }}
-            >
-              Open… <kbd>{MOD}O</kbd>
-            </button>
-            <button
-              onClick={() => {
-                saveFile();
-                close();
-              }}
-            >
-              Save <kbd>{MOD}S</kbd>
-            </button>
-            <button
-              data-testid="export-py"
-              onClick={() => {
-                void exportPython();
-                close();
-              }}
-            >
-              Export Python (.py)
-            </button>
-            <button
-              data-testid="add-file"
-              title="Data for cells to open (CSV, JSON, images…): saved with the graph. You can also drop files on the page."
-              onClick={() => {
-                addFile();
-                close();
-              }}
-            >
-              Add a file…
-            </button>
-            <GraphFiles />
-            <div className="menu-sep">Examples</div>
-            {EXAMPLES.map((ex) => (
-              <button
-                key={ex.name}
-                onClick={() => {
-                  useStore.getState().setDoc(ex.make());
-                  close();
-                }}
-              >
-                {ex.name}
-              </button>
-            ))}
-          </>
-          )
+          LOCAL ? <LocalMenu close={close} addFile={addFile} /> : <WebMenu close={close} addFile={addFile} openFile={() => fileInput.current?.click()} />
         }
       </Popover>
       <input
@@ -412,6 +462,18 @@ export function TopBar({ stacked }: { stacked: boolean }) {
       <button className="ref-open" title="Every threo function, with examples" onClick={() => useStore.getState().openReference()} data-testid="open-reference">
         <I.Book /> <span>Reference</span>
       </button>
+      {LOCAL ? null : (
+        <Popover
+          className="share-pop"
+          button={(open, toggle) => (
+            <button className={'share-open' + (open ? ' on' : '')} title="Share a link to this graph" onClick={toggle} data-testid="share">
+              <I.Share /> <span>Share</span>
+            </button>
+          )}
+        >
+          {() => <SharePanel />}
+        </Popover>
+      )}
       {stacked ? null : <GraphTools />}
       <input
         ref={fileInput}
