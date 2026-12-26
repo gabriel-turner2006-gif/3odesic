@@ -240,6 +240,18 @@ def test_integrals_with_spikes_or_infinite_limits(f, a, b, value):
     assert threo.integral(f, a, b) == pytest.approx(value, rel=1e-6)
 
 
+@pytest.mark.parametrize("f, value, rel", [
+    # an exponent within a hair of 1 still converges: to as many digits as floats allow
+    (lambda x: x**-0.9999995, 1 / 5e-7, 1e-9), (lambda x: x**-0.999999999, 1e9, 1e-6),
+    # like 1/x until 1e-16, then it stops growing: never infinite, so not a pole
+    (lambda x: 1 / (x + 1e-16), math.log1p(1e16), 1e-12),
+    # its exponent only settles on 0.99 very close to 0, and the answer waits for it
+    (lambda x: x**-0.99 * (1 + x**0.1), 100 + 1 / 0.11, 1e-9),
+])
+def test_integrals_that_only_just_converge(f, value, rel):
+    assert threo.integral(f, 0, 1) == pytest.approx(value, rel=rel)
+
+
 def test_a_hard_integral_shows_the_digits_it_is_sure_of():
     # sin(1/x) wiggles infinitely often near 0: within its budget it gets three digits right
     v = threo.integral(lambda x: np.sin(1 / x), 0, 1)

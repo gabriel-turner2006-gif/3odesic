@@ -81,12 +81,14 @@ export async function addFiles(list: File[]): Promise<void> {
     // written to the folder: sent as they are read, in pieces, as a file can be any size
     const named = list.map((f) => [safeName(f.name), f] as const);
     const step = (PIECE_CHARS / 4) * 3;
-    for (const [i, [name, f]] of named.entries()) {
-      for (let at = 0; at === 0 || at < f.size; at += step) {
-        const piece = toBase64(await f.slice(at, at + step).arrayBuffer());
-        bridge.sendFilePiece(name, piece, { append: at > 0, more: i < named.length - 1 || at + step < f.size });
+    await bridge.transfer(async () => {
+      for (const [i, [name, f]] of named.entries()) {
+        for (let at = 0; at === 0 || at < f.size; at += step) {
+          const piece = toBase64(await f.slice(at, at + step).arrayBuffer());
+          bridge.sendFilePiece(name, piece, { append: at > 0, more: i < named.length - 1 || at + step < f.size });
+        }
       }
-    }
+    });
     names = named.map(([name]) => name);
   } else {
     useStore.getState().setFiles(files);

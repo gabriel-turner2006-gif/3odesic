@@ -145,12 +145,17 @@ test('a big file dropped on the page reaches the folder whole, in pieces', async
     await page.evaluate(() =>
       (window as any).__3o.store.getState().addCells(["data = open('big.bin', 'rb').read()\nsize = len(data)"]),
     );
+    // dropped at the same moment as another big file: their pieces don't get mixed up
     await page.evaluate((n) => {
-      const bytes = new Uint8Array(n);
-      for (let i = 0; i < n; i++) bytes[i] = (i * 7) % 251;
-      const dt = new DataTransfer();
-      dt.items.add(new File([bytes], 'big.bin'));
-      document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      const drop = (name: string, size: number, k: number) => {
+        const bytes = new Uint8Array(size);
+        for (let i = 0; i < size; i++) bytes[i] = (i * k) % 251;
+        const dt = new DataTransfer();
+        dt.items.add(new File([bytes], name));
+        document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+      };
+      drop('big.bin', n, 7);
+      drop('other.bin', 15_000_000, 3);
     }, N);
     const id = await page.evaluate(() => (window as any).__3o.store.getState().doc.cells.at(-1).id);
     // the cell that reads it runs once, when the last piece is in
@@ -159,6 +164,8 @@ test('a big file dropped on the page reaches the folder whole, in pieces', async
     const data = readFileSync(join(t.dir, 'big.bin'));
     expect(data.length).toBe(N);
     expect(data.every((b, i) => b === (i * 7) % 251)).toBe(true);
+    await expect.poll(() => (existsSync(join(t.dir, 'other.bin')) ? readFileSync(join(t.dir, 'other.bin')).length : 0)).toBe(15_000_000);
+    expect(readFileSync(join(t.dir, 'other.bin')).every((b, i) => b === (i * 3) % 251)).toBe(true);
   } finally {
     await stopThreo(t);
   }

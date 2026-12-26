@@ -733,6 +733,16 @@ test('keys pressed on the graph reach on_key and keydown', async ({ page }) => {
   await page.keyboard.press('Space');
   await expect.poll(async () => (await result(page, logId))?.display?.items?.join(' ')).toBe("'a' True 'left' False 'space' False");
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  // pressing ⌘ lets go of a held key, as a Mac sends no keyup for it until ⌘ is up
+  await page.evaluate(() => {
+    const el = document.activeElement as HTMLElement; // the graph, which was clicked
+    const key = (type: string, k: string) => el.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, metaKey: k === 'Meta' }));
+    key('keydown', 'a');
+    key('keydown', 'Meta');
+    key('keydown', 'b');
+  });
+  await expect.poll(async () => (await result(page, logId))?.display?.items?.slice(-4).join(' ')).toBe("'a' True 'b' False");
 });
 
 test('the symbols example learns what you teach it, and keeps it with the graph', async ({ page }) => {
