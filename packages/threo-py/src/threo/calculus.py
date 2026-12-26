@@ -149,8 +149,9 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
     Next to a singular point the pieces get narrow. There the point is found and made the end
     of a piece, and ``f`` is checked against a power law out from it, f ≈ A·|x − c|^-p: from
     p ≥ 1 the integral diverges (1/x, tan at π/2), and below 1 the rest of the way to the point
-    is integrated exactly (x^-0.9, 1/√|x − 0.3|). If neither settles within ``budget`` splits, the
-    integral is undefined."""
+    is integrated by the law (x^-0.9, 1/√|x − 0.3|), going closer while p still drifts. If the
+    error can't be made small within ``budget`` splits (or floats can't do better), the answer
+    keeps only the digits it is sure of, and if it isn't close at all, it is undefined."""
     span = b - a
 
     def piece(lo: float, hi: float) -> tuple[float, float]:
@@ -180,22 +181,35 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
             return None
         return [math.log(abs(ys[i] / ys[i + 1])) / math.log(ds[i + 1] / ds[i]) for i in range(3)], ds[0], ys[0]
 
-    def power_law(lo: float, hi: float) -> tuple[str, float] | None:
-        """("pole", 0) or ("tail", the piece's integral) if f follows a power law out from the
-        end of this narrow piece that it grows towards; None if it doesn't (yet)."""
+    def power_law(lo: float, hi: float) -> tuple[str, float, float, float, bool] | None:
+        """("pole", …) or ("tail", the piece's integral, its error, the end, whether going closer
+        to the end would make it better) if f follows a power law out from the end of this narrow
+        piece that it grows towards; None if it doesn't (yet)."""
         w = hi - lo
         # at float resolution a pole between two numbers looks slightly less than 1/d
         coarse = w <= 64 * math.ulp(max(abs(lo), abs(hi)))
-        got = [g for g in (side(lo, 1.0, w), side(hi, -1.0, w)) if g is not None]
+        ends = ((side(lo, 1.0, w), lo, 1.0), (side(hi, -1.0, w), hi, -1.0))
+        got = [(g, c, out) for g, c, out in ends if g is not None]
         if not got:
             return None
-        ps, d0, y0 = max(got, key=lambda g: g[0][0])
+        (ps, d0, y0), c, out = max(got, key=lambda g: g[0][0][0])
         spread, p = max(ps) - min(ps), ps[0]
-        if spread <= 1e-6 and p >= 1 - 1e-6 or coarse and min(ps) >= 0.98 and spread < 0.05:
-            return "pole", 0.0
+        # the law has to hold all the way: f at the end is as big as the law says one number away
+        # (or infinite). 1/(x + 1e-16) looks like 1/x until 1e-16, then stops growing
+        yc, r = size(c), abs(math.nextafter(c, c + out) - c)
+        if math.isfinite(yc) and math.log(yc) + math.log(1e3) < math.log(abs(y0)) + p * (math.log(d0) - math.log(r)):
+            return None
+        # exponents are good to about 1e-15 when f follows the law, so 1 - 1e-12 is still below 1
+        if spread <= 1e-6 and p >= 1 - 1e-12 or coarse and min(ps) >= 0.98 and spread < 0.05:
+            return "pole", 0.0, 0.0, c, False
         if spread > 1e-6 or p >= 1:
             return None
-        return "tail", math.copysign(abs(y0) * d0**p * w ** (1 - p) / (1 - p), y0)
+        tail = abs(y0) * d0**p * w ** (1 - p) / (1 - p)
+        # p is still drifting a little (x^-0.99·(1 + x^0.1)), and the tail moves by δp/(1 - p) of
+        # itself: the drift left to go is taken as 8 times the drift seen over these two octaves.
+        # Once the drift is down to rounding, going closer doesn't help
+        err = tail * (8 * spread + 1e-15) / (1 - p)
+        return "tail", math.copysign(tail, y0), err, c, spread > 1e-14
 
     def peak(lo: float, hi: float) -> float | None:
         """Where |f| is largest inside the piece, if it is clearly larger there than at the ends:
@@ -224,6 +238,11 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
     heap = [(-err, a, b, val)]
     total_err, bad = (err if math.isfinite(err) else 0.0), (0 if math.isfinite(err) else 1)
     total = val
+    # pieces integrated by their power law: those that get better closer to the end (and the
+    # end), and those that are as good as floats allow
+    tails: dict[tuple[float, float], float] = {}
+    settled: set[tuple[float, float]] = set()
+    pole = False
     for _ in range(budget):
         if not bad and total_err <= max(tol, 1e-12 * abs(total)):
             return math.fsum(v for *_, v in heap)
@@ -234,13 +253,28 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
         else:
             total_err += e  # e is the negated error
         cut = (lo + hi) / 2
-        if hi - lo < 1e-9 * span:
+        if (lo, hi) in settled:
+            heapq.heappush(heap, (e, lo, hi, v))  # the worst piece can't get any better
+            break
+        if (lo, hi) in tails:
+            # the law wasn't followed closely enough: go 8 octaves closer, where it is followed
+            # more closely, and integrate the rest as usual
+            c = tails.pop((lo, hi))
+            cut = c + ((hi if c == lo else lo) - c) / 256
+        elif hi - lo < 1e-9 * span:
             found = power_law(lo, hi)
             if found is not None:
-                if found[0] == "pole":
+                kind, tv, te, c, closer = found
+                if kind == "pole":
+                    pole = True
                     break
-                heapq.heappush(heap, (-0.0, lo, hi, found[1]))  # integrated exactly: done
-                total += found[1]
+                heapq.heappush(heap, (-te, lo, hi, tv))  # integrated by the law
+                if closer:
+                    tails[(lo, hi)] = c
+                else:
+                    settled.add((lo, hi))
+                total += tv
+                total_err += te
                 continue
             cut = peak(lo, hi) or cut  # split at the singular point, so that it is an end
         if not lo < cut < hi:  # the worst piece can't be split any finer
@@ -255,7 +289,7 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
                 bad += 1
             else:
                 total_err += pe
-    else:
+    if not pole:
         total = math.fsum(v for *_, v in heap)
         total_err = math.fsum(-e for e, *_ in heap)
         if not bad and total_err <= 1e-4 * max(1.0, abs(total)):

@@ -22,6 +22,7 @@ export class Bridge {
   private viewportTimer: ReturnType<typeof setTimeout> | null = null;
   /** The files the kernel has, so only changes are sent, and files it wrote aren't sent back. */
   private kernelFiles = new Map<string, string>();
+  private transfers: Promise<unknown> = Promise.resolve();
 
   constructor() {
     const st = useStore.getState();
@@ -34,9 +35,11 @@ export class Bridge {
           if (g) this.sendViewport(g.getViewport());
           // a new Python has none of the graph's files: they go first, so cells can open them
           this.kernelFiles.clear();
-          this.syncFiles(true);
-          this.lastSync = '';
-          this.sync('load', true);
+          void this.transfer(() => {
+            this.syncFiles(true);
+            this.lastSync = '';
+            this.sync('load', true);
+          });
         },
         onManifest: (manifest, categories) => useStore.getState().setManifest(manifest, categories),
         onBootError: (error) => useStore.getState().setKernel({ status: 'error', error }),
@@ -55,13 +58,20 @@ export class Bridge {
         // another graph: its files and then its cells, together, so that the old graph's cells
         // never run on the new graph's files
         if (this.syncTimer) clearTimeout(this.syncTimer);
-        const sent = this.syncFiles(true);
-        this.sync('load', sent);
+        void this.transfer(() => this.sync('load', this.syncFiles(true)));
         return;
       }
       if (s.change.n !== prev.change.n) this.scheduleSync();
-      if (s.doc.files !== prev.doc.files) this.syncFiles();
+      if (s.doc.files !== prev.doc.files) void this.transfer(() => this.syncFiles());
     });
+  }
+
+  /** Run a file transfer once the ones before it are done, so that the pieces of two big files
+   * (with the `threo` command) never interleave. */
+  transfer<T>(job: () => T | Promise<T>): Promise<T> {
+    const done = this.transfers.then(job);
+    this.transfers = done.catch(() => undefined);
+    return done;
   }
 
   start(): void {

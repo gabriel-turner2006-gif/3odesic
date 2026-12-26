@@ -457,9 +457,9 @@ export class Graph2D {
 
   private onKeyEvent(e: KeyboardEvent, down: boolean): void {
     if (!this.opts.onKey || e.target !== this.el) return; // not while typing coordinates
-    if (!down && e.key === 'Meta') {
-      // while ⌘ is down, a Mac sends no keyup for the other keys: let go of them all (one still
-      // held comes back with its next auto-repeat)
+    if (e.key === 'Meta') {
+      // while ⌘ is down, a Mac sends no keyup for the other keys: let go of them all as it goes
+      // down, and again as it comes up (one still held comes back with its next auto-repeat)
       this.releaseKeys();
       return;
     }

@@ -69,16 +69,19 @@ export interface Store {
   addCells(codes: string[]): string[];
 }
 
-/** The last edit, and what kind it was (typing in a cell, moving a slider…). */
-let lastEdit = { at: 0, kind: '' };
+/** When each kind of edit (typing in a cell, moving a slider…) was last made. */
+const recent = new Map<string, number>();
 
-/** Undo steps for an edit of this kind. An edit joins the step of the edit before it when it is
- * the same kind and comes less than a moment after it, so one undo takes back a burst of typing
- * or a whole slider drag (however long it went on); `fresh` always starts a step. */
+/** Undo steps for an edit of this kind. An edit joins the step it is part of when an edit of the
+ * same kind came less than a moment before it, so one undo takes back a burst of typing or a
+ * whole slider drag, however long it went on (and two sliders animating at once make one step
+ * each, not one a frame). `fresh` always starts a step, and nothing joins a step from before it. */
 function snapshot(s: Store, kind: string, fresh = false): Pick<Store, 'past' | 'future'> {
   const now = Date.now();
-  const joins = !fresh && kind === lastEdit.kind && now - lastEdit.at < 900;
-  lastEdit = { at: now, kind };
+  const joins = !fresh && now - (recent.get(kind) ?? -Infinity) < 900;
+  if (fresh) recent.clear();
+  for (const [k, at] of recent) if (now - at >= 900) recent.delete(k);
+  recent.set(kind, now);
   if (joins) return { past: s.past, future: s.future };
   return { past: [...s.past.slice(-150), s.doc], future: [] };
 }
@@ -102,7 +105,7 @@ export const useStore = create<Store>((set, get) => ({
   loaded: 0,
 
   setDoc(doc, origin = 'load') {
-    lastEdit = { at: 0, kind: '' };
+    recent.clear();
     set((s) => ({ doc, results: {}, past: [], future: [], active: null, loaded: s.loaded + 1, ...bump(s, origin, true) }));
   },
 
@@ -226,7 +229,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const prev = s.past[s.past.length - 1];
     if (!prev) return;
-    lastEdit = { at: 0, kind: '' };
+    recent.clear();
     // undo is for the cells: the graph's files stay as they are
     set((st) => ({ doc: { ...prev, files: st.doc.files }, past: st.past.slice(0, -1), future: [st.doc, ...st.future], ...bump(st, 'explicit', true) }));
   },
@@ -235,7 +238,7 @@ export const useStore = create<Store>((set, get) => ({
     const s = get();
     const next = s.future[0];
     if (!next) return;
-    lastEdit = { at: 0, kind: '' };
+    recent.clear();
     set((st) => ({ doc: { ...next, files: st.doc.files }, past: [...st.past, st.doc], future: st.future.slice(1), ...bump(st, 'explicit', true) }));
   },
 
