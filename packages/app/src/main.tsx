@@ -4,8 +4,12 @@ import { App } from './App';
 import { watchViewport } from './layout';
 import { bridge } from './state/bridge';
 import { emptyDoc } from './state/doc';
+import { starterDoc } from './state/examples';
+import { adopt, openLast, startGraph, startGraphs, useGraphs } from './state/graphs';
 import { LOCAL, useLocalFile } from './local';
-import { loadSaved, startAutosave, startLocal } from './state/persistence';
+import { notify } from './state/notice';
+import { startLocal } from './state/persistence';
+import { LINK, loadShares, openShared } from './state/share';
 import { useStore } from './state/store';
 import './styles.css';
 
@@ -34,8 +38,16 @@ function registerServiceWorker(): void {
   });
 }
 
+/** A link's graph that couldn't be opened: say why, and open the visitor's own graph instead. */
+async function linkFailed(e: Error): Promise<void> {
+  notify(e.message);
+  history.replaceState(null, '', '/');
+  if (!(await openLast().catch(() => false))) await startGraph(starterDoc());
+}
+
 async function main() {
   let start = true;
+  let link: string | null = null;
   if (LOCAL) {
     // the `threo` command: the graph is a file on this computer
     try {
@@ -45,14 +57,16 @@ async function main() {
       useStore.getState().setKernel({ status: 'error', error: `Couldn't open the graph: ${(e as Error).message}` });
     }
   } else {
-    // ?new starts an empty graph, ?fresh the welcome example; otherwise reopen the last graph
+    // a link (/g/<id>) opens its graph; ?new starts an empty graph, ?fresh the opening example;
+    // otherwise the graph open last
+    await startGraphs();
+    void loadShares();
     const params = new URLSearchParams(location.search);
-    if (params.has('new')) useStore.getState().setDoc(emptyDoc());
-    else if (!params.has('fresh')) {
-      const saved = await loadSaved();
-      if (saved) useStore.getState().setDoc(saved);
-    }
-    startAutosave();
+    link = LINK.exec(location.pathname)?.[1] ?? null;
+    if (link) await startGraph({ ...emptyDoc(), title: 'Opening the graph…' });
+    else if (params.has('new')) await startGraph(emptyDoc());
+    else if (params.has('fresh')) await startGraph(starterDoc());
+    else if (!(await openLast().catch(() => false))) adopt();
   }
   watchViewport();
   window.__3o = {
@@ -62,6 +76,7 @@ async function main() {
     results: () => useStore.getState().results,
     graph: () => bridge.graph,
     file: () => useLocalFile.getState().file,
+    graphs: useGraphs,
   };
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
@@ -69,6 +84,8 @@ async function main() {
     </StrictMode>,
   );
   if (start) bridge.start();
+  // Python starts while the link's graph downloads
+  if (link) void openShared(link).catch(linkFailed);
   registerServiceWorker();
 }
 

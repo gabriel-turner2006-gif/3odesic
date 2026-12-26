@@ -60,6 +60,8 @@ To run the `threo` command from the checkout, build the local app once (`pnpm bu
 - **Neural networks that train live.** `threo.nn` is a tiny neural-network library you can watch learn, written in numpy. `training = threo.nn.fit(net, X, y)` trains `net = threo.nn.MLP([2, 16, 16, 1])` on your data a little every frame, with play/pause controls on its cell. It picks the loss to suit the answers: class numbers or names like `"cat"` and `"dog"` (one output per class), 0/1 with one output, or plain numbers. `threo.plot(net)` shades the region the network assigns to class 1 as it learns, and `training.loss`, `training.accuracy` and `training.curve` follow along. Make the network in a cell of its own: then dragging a data point or moving the learning-rate slider re-runs only the fit, which keeps learning from the weights the network has. For full control, write the step yourself in a `@threo.loop`: `opt.step(threo.nn.bce(net(X), y))`. See the "Neural network" example, and "Teach it symbols", where a small convolutional network learns symbols you draw.
 - **Writing on the graph.** `ink = threo.ink()` turns the graph into a writing surface. Draw with a mouse, a pen or a finger, and every cell that reads `ink` re-runs after each stroke. The ✎ button in the graph's corner switches between writing and moving the graph, and two fingers always move it. `ink.letters()` splits the strokes into letters, left to right, and `ink.image()` is what a network sees (28×28 pixels). `threo.model("letters")` is a small convolutional network, trained with `threo.nn`, that reads letters and digits: `reader.read(ink)` is the word and `reader.guess(ink)` how sure it is of each letter. Whether an o, s or x is a capital comes from its height next to the other letters, as a person would read it. This is the graph 3odesic opens with ("Handwriting" in the examples).
 - **Data files.** Drop a file anywhere on the page, or use **Add a file…** in the ☰ menu, and a cell opens it: a CSV becomes a pandas table, `.npy`/`.npz` numpy arrays, an image an array of pixels, JSON and text what they hold. Cells open files by name, as in any Python (`open("notes.txt")`, `pd.read_csv("data.csv")`), and a file a cell writes (`net.save("model.npz")`, `np.savez(...)`) is kept too. On the website the graph keeps its files, up to 25 MB each: they are saved in the browser and in its `.3o.json`, and listed under **Files in this graph** in the ☰ menu, to download or remove. With the `threo` command they are ordinary files in the folder. `threo.fetch(url)` downloads a file from the web once and returns its name, for sites that allow it.
+- **Your graphs.** On the website, every graph you change is kept in the browser, and **Your graphs…** in the ☰ menu lists them, newest first, to open or delete. Opening an example, a file, a new graph or a shared link never replaces one: a graph joins the list once you change it, and the next visit reopens the graph you had open last. **Download a copy** (⌘/Ctrl+S) saves it as a `.3o.json` file.
+- **Sharing.** **Share** makes a link (`3odesic.com/g/…`) to a copy of the graph as it is, files and all, with a picture of the graph for chats and posts. Whoever opens it gets a copy of their own: what they change stays with them, and the copy joins their graphs once they change it. Change your graph and Share again for a new link; the old link keeps showing the old version. The browser that shared a link can take it down (Share → Take the link down, or **Links you've shared**). There are no accounts, so a link can only be taken down from that browser.
 - **Keyboard.** Click the graph and its keys go to your cells: `@threo.on_key("space")` runs a function when a key is pressed (`@threo.on_key` alone gets every key's name), and `threo.keydown("left")` says whether a key is held, for steering inside a `@threo.loop`.
 - **Big numbers** show in scientific notation (`10**1000` → 1×10¹⁰⁰⁰). Click the value to see every digit.
 - **Sliders.** A cell that is exactly `name = <number>` gets a slider. Moving it rewrites the number in the code. Click the bounds to edit them, and press ▶ to animate. Use `threo.slider(...)` and `threo.button(...)` for controls written in code.
@@ -126,7 +128,8 @@ In the app, the **Reference** button in the top bar opens a searchable dictionar
 protocol/            Scene protocol v1: the JSON + typed-array format plots are sent in
 packages/threo-py/   The threo package, threo/kernel.py (the reactive cell runner) and threo/local (the threo command)
 packages/renderer/   Canvas 2D graph (no framework). It is bundled into the app and into threo for local use
-packages/app/        React app. Python runs in a Web Worker (Pyodide), or over a WebSocket in the local app; the UI never blocks on it
+packages/app/        React app. Python runs in a Web Worker (Pyodide) in a frame from 3odesic.run, or over a WebSocket in the local app; the UI never blocks on it
+packages/app/worker/ The 3odesic Worker's code: share links, kept in Cloudflare R2 and D1
 brand/               The logo, icons and colours. brand/mark.py draws them
 ```
 
@@ -134,19 +137,55 @@ The browser and local Python both draw through the same scene protocol and the s
 
 ## Deploy
 
-https://3odesic.com is served by Cloudflare Workers as static files only: Python runs in each visitor's browser, so there is no server to scale, and Cloudflare serves static files free with no bandwidth limit. A first visit downloads about 10 MB, nearly all of it Python and numpy (Cloudflare compresses them; they are 17.5 MB unpacked); after that the service worker serves the app from the browser's cache.
+https://3odesic.com is served by Cloudflare Workers as static files: Python runs in each visitor's browser, so there is no server to scale, and Cloudflare serves static files free with no bandwidth limit. A first visit downloads about 10 MB, nearly all of it Python and numpy (Cloudflare compresses them; they are 17.5 MB unpacked); after that service workers serve the app and Python from the browser's cache.
 
 ```sh
 npx wrangler login   # once per machine
 pnpm release         # build, then deploy
 ```
 
-`pnpm release` deploys two Workers:
+`pnpm release` applies new database migrations for share links, then deploys three Workers:
 
-- **`3odesic`** ([wrangler.jsonc](wrangler.jsonc)) serves `packages/app/dist` at 3odesic.com.
+- **`3odesic-run`** ([deploy/run.jsonc](deploy/run.jsonc)) serves `packages/app/dist-run` at 3odesic.run: the page that runs a graph's Python, which the app opens in a frame. Graph code runs there, on a site of its own, so a graph someone shares can't reach what a visitor keeps on 3odesic.com. It goes first, so the app never asks for a frame that isn't there.
+- **`3odesic`** ([wrangler.jsonc](wrangler.jsonc)) serves `packages/app/dist` at 3odesic.com, and share links. Only `/api/*` and `/g/*` run Worker code ([packages/app/worker](packages/app/worker)); every other request is a static file.
 - **`3odesic-www`** ([deploy/www-redirect.jsonc](deploy/www-redirect.jsonc)) redirects www.3odesic.com to it. Saved graphs live in the browser per address, so the app has only one address (no `*.workers.dev` copy either).
 
-The domain is registered at Porkbun and its nameservers point to Cloudflare, which manages its DNS. Wrangler creates the DNS records for both addresses. "Always Use HTTPS" is on in Cloudflare (SSL/TLS → Edge Certificates): the service worker and interrupting Python only work over HTTPS. `wrangler dev` needs macOS ≥ 13.5; on older macOS, use `pnpm preview` to try a build locally. Wrangler is pinned to 4.158.0, the last version that runs on Node 22.8. Once Node is ≥ 22.19 it can be updated.
+`pnpm build` makes both builds: `vite build` for the app and `vite build --mode run` for 3odesic.run. To build for other addresses, set `VITE_APP_ORIGIN` and `VITE_RUN_ORIGIN`. `pnpm preview` serves the two together, the app at http://localhost:4173 and the Python page at http://run.localhost:4173, which the browser treats as another site.
+
+### Share links
+
+A shared graph is kept in Cloudflare R2 (the bucket `3odesic-graphs`), gzipped, with a 1200×630 picture of it. A D1 database (`3odesic`) keeps each link's title, the SHA-256 of the key that takes it down (the browser that shared it has the key), and running totals. Sharing stays within Cloudflare's free allowance by these limits, set in `LIMITS` in [packages/app/worker/share.ts](packages/app/worker/share.ts):
+
+| Limit | | Why |
+|---|---|---|
+| A graph, packed | 5 MB | its files take the most room |
+| Its picture | 400 KB | |
+| Links from one address | 30 a day | so one person can't use up the day's links |
+| Links from everyone | 3,000 a day | two R2 writes each; R2 allows a million a month free |
+| Everything kept | 8 GB | R2 is free up to 10 GB |
+
+A sharer's address is never stored: for the daily limit, the database keeps a salted hash of it and the day, and clears it the next day. The Worker has about 10 ms of CPU per request on the free plan, so it doesn't unpack graphs. It checks that the first bytes are a gzipped 3odesic graph and that the picture is a PNG or JPEG, and it serves both only as data (`nosniff`, a sandboxing CSP), never as a page. The app checks the rest when it opens a link, and stops unpacking at 64 MB.
+
+Once, before the first deploy with share links (R2 needs a payment method on the Cloudflare account; with these limits nothing is charged):
+
+```sh
+npx wrangler r2 bucket create 3odesic-graphs
+npx wrangler d1 create 3odesic       # put the database_id it prints into wrangler.jsonc
+```
+
+`pnpm release` applies the database's migrations (`packages/app/worker/migrations`) each time, which only does anything when there is a new one. `pnpm dev` and `pnpm preview` answer share links too, from memory and Node's SQLite, so links last until the server stops. Node before 22.13 needs `--experimental-sqlite` for that, which the scripts pass.
+
+To take down a graph that shouldn't be shared (`<id>` is the end of its link):
+
+```sh
+npx wrangler r2 object delete 3odesic-graphs/g/<id> --remote
+npx wrangler r2 object delete 3odesic-graphs/p/<id> --remote
+npx wrangler d1 execute 3odesic --remote --command "DELETE FROM graphs WHERE id = '<id>'"
+```
+
+### Domains
+
+Both domains are registered at Porkbun and their nameservers point to Cloudflare, which manages their DNS. Wrangler creates the DNS records for every address. "Always Use HTTPS" is on for both domains in Cloudflare (SSL/TLS → Edge Certificates): the service workers and interrupting Python only work over HTTPS. `wrangler dev` needs macOS ≥ 13.5; on older macOS, use `pnpm preview` to try a build locally. Wrangler is pinned to 4.158.0, the last version that runs on Node 22.8. Once Node is ≥ 22.19 it can be updated.
 
 ## Releasing threo
 
@@ -168,6 +207,7 @@ The handwriting model (`threo.model("letters")`) was trained on the [UJI Pen Cha
 ## Notes
 
 - **Node 22.8.** `pnpm-workspace.yaml` sets `nodeVersion: 22.12.0` so pnpm installs Vite's native bindings on this machine's Node 22.8. Once Node is upgraded to ≥ 22.12, that line can go.
-- **Interrupting Python** needs cross-origin isolation (COOP/COEP). The dev and preview servers set these headers, and `public/_headers` covers Cloudflare (where 3odesic.com is hosted) and Netlify. On any other host the service worker adds them after the first load. Without isolation, runaway code is stopped by restarting Python.
+- **Interrupting Python** needs cross-origin isolation (COOP/COEP), in the page and in the frame from 3odesic.run that runs Python. The dev and preview servers set these headers, and `public/_headers` (and the `_headers` the run build writes) cover Cloudflare, where both sites are hosted, and Netlify. On any other host the service workers add them after the first load. Without isolation, runaway code is stopped by restarting Python.
+- **What a graph's code can reach.** On the website, cells run in a frame from 3odesic.run, so even code that reaches the browser through `js` can't read the page, the visitor's saved graphs or their files. The frame talks to the page only by messages, and the page treats every message from it as untrusted: there is no HTML built from kernel data, and file names and contents from Python are checked. The frame's service worker keeps only files whose hashes match the build's list (and packages that match `pyodide-lock.json`), so code can't leave a changed file in the cache for the next visit. `pnpm dev` runs Python in a worker of the page itself, without the frame.
 - **Script graphs are snapshots.** `threo.plot` in a script (outside the app and the `threo` command) writes a standalone HTML file. Curves are pre-sampled over a wide range, so panning far enough reaches their ends. Points can be dragged, but nothing re-runs.
 - Cells that watch state (loops, event handlers, buttons) aren't re-run by the mutations they observe; otherwise a loop would restart itself on every tick.

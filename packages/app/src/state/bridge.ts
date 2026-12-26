@@ -2,6 +2,7 @@ import type { Graph2D } from '@3odesic/renderer';
 import { KernelClient } from '../kernel/client';
 import { LOCAL } from '../local';
 import type { KernelUpdate, SyncCell } from '../kernel/protocol';
+import { FILE_NAME } from './doc';
 import { useStore } from './store';
 
 /**
@@ -92,11 +93,13 @@ export class Bridge {
       else this.pendingOps.push(...u.ops);
     }
     if (u.files) {
-      for (const [name, data] of Object.entries(u.files)) {
+      // from the graph's code, which could send anything: only what a graph can keep
+      const files = Object.fromEntries(Object.entries(u.files).filter(([name, data]) => FILE_NAME.test(name) && (data === null || typeof data === 'string')));
+      for (const [name, data] of Object.entries(files)) {
         if (data === null) this.kernelFiles.delete(name);
         else this.kernelFiles.set(name, data);
       }
-      if (!LOCAL) useStore.getState().setFiles(u.files);
+      if (!LOCAL) useStore.getState().setFiles(files);
     }
     if (u.filesTooBig?.length) {
       const names = u.filesTooBig.join(', ');

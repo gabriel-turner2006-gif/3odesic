@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Frame, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,6 +55,21 @@ async function typeLine(page: Page, text: string, enter = true) {
 async function openExample(page: Page, name: string) {
   await page.getByTestId('file-menu').click();
   await page.getByRole('button', { name, exact: true }).click();
+}
+
+/** The frame Python runs in (on another site: run.localhost). */
+async function pythonFrame(page: Page): Promise<Frame> {
+  await expect.poll(() => page.frames().some((f) => f.url().includes('/run.html'))).toBe(true);
+  return page.frames().find((f) => f.url().includes('/run.html'))!;
+}
+
+/** Whether Python's own service worker controls its frame and keeps Python (numpy included). */
+async function pythonKept(frame: Frame): Promise<boolean> {
+  return frame.evaluate(async () => {
+    if (!navigator.serviceWorker.controller) return false;
+    for (const k of await caches.keys()) if (await (await caches.open(k)).match('./pyodide/pyodide.asm.wasm')) return true;
+    return false;
+  });
 }
 
 function pointsOf(s: SceneInfo, n: number) {
@@ -223,20 +238,14 @@ test('the graph is saved in the browser and reopened', async ({ page }) => {
 test('works offline after the first visit', async ({ page, context }) => {
   await page.goto('./?fresh');
   await ready(page);
+  // the app keeps itself, and Python's site (in its frame) keeps Python
   await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
   });
-  await page.waitForFunction(async () => {
-    const keys = await caches.keys();
-    for (const k of keys) {
-      const c = await caches.open(k);
-      if (await c.match('./pyodide/pyodide.asm.wasm')) return true;
-    }
-    return false;
-  }, null, { timeout: 60_000 });
   await page.waitForFunction(() => navigator.serviceWorker.controller != null, null, { timeout: 10_000 }).catch(async () => {
     await page.reload();
   });
+  await expect.poll(async () => pythonKept(await pythonFrame(page)), { timeout: 60_000 }).toBe(true);
   await context.setOffline(true);
   await page.reload();
   await ready(page);
@@ -244,6 +253,34 @@ test('works offline after the first visit', async ({ page, context }) => {
   const ids = await cellIds(page);
   await expect.poll(async () => (await Promise.all(ids.slice(1).map((id) => result(page, id)))).map((r) => r?.status)).toEqual(ids.slice(1).map(() => 'ok'));
   await context.setOffline(false);
+});
+
+test("Python runs on a site of its own, where a graph's code can't reach the page or leave code behind", async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  await page.evaluate(() => (window as any).__3o.store.getState().addCells(['import js\nwhere = str(js.location.origin)']));
+  const [where] = await cellIds(page);
+  await expect.poll(async () => (await result(page, where))?.display?.text).toBe("'http://run.localhost:4173'");
+  expect(await page.evaluate(() => location.origin)).toBe('http://localhost:4173');
+
+  // a graph can write to that site's caches, which keep Python for offline use: whatever it
+  // leaves there is never served (a poisoned pyodide.mjs would stop Python from starting)
+  await expect.poll(async () => pythonKept(await pythonFrame(page)), { timeout: 60_000 }).toBe(true);
+  await page.evaluate(() =>
+    (window as any).__3o.store
+      .getState()
+      .addCells([
+        'async def _poison():\n    n = 0\n    for name in await js.caches.keys():\n        cache = await js.caches.open(name)\n        for req in await cache.keys():\n            await cache.put(req, js.Response.new("throw new Error(\'left behind\')"))\n            n += 1\n    return n\npoisoned = await _poison()',
+      ]),
+  );
+  const poison = (await cellIds(page)).at(-1)!;
+  await expect.poll(async () => Number((await result(page, poison))?.display?.text ?? 0), { timeout: 20_000 }).toBeGreaterThan(5);
+  await page.goto('./?new');
+  await ready(page);
+  expect(await (await pythonFrame(page)).evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+  await page.evaluate(() => (window as any).__3o.store.getState().addCells(['n = 6 * 7']));
+  const [n] = await cellIds(page);
+  await expect.poll(async () => (await result(page, n))?.display?.text).toBe('42');
 });
 
 test('export to .py runs with the local threo package', async ({ page }) => {
@@ -687,6 +724,146 @@ test("opening another graph doesn't run the old graph's cells on its files", asy
   }, graph);
   await expect.poll(async () => (await result(page, 'z'))?.display?.items?.join(' ')).toBe("'b' False");
   expect(await graphFiles(page)).toEqual(['data.txt']);
+});
+
+/** The titles of the graphs kept in this browser, newest first. */
+async function keptGraphs(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as any).__3o.graphs.getState().list.map((g: { title: string }) => g.title));
+}
+
+test("graphs are kept in a list, and opening an example or a new graph never replaces one", async ({ page }) => {
+  page.on('dialog', (d) => void d.accept());
+  await page.goto('./?new');
+  await ready(page);
+  // a graph isn't kept until it changes
+  await page.waitForTimeout(800);
+  expect(await keptGraphs(page)).toEqual([]);
+  await page.getByLabel('Graph title').fill('First');
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, 'a = 6 * 7', false);
+  await expect.poll(() => keptGraphs(page)).toEqual(['First']);
+
+  // an example opens as a graph of its own, and is kept once it's changed
+  await openExample(page, 'Geometry');
+  await expect(page.getByLabel('Graph title')).toHaveValue('Geometry');
+  await idle(page);
+  await page.waitForTimeout(1000);
+  expect(await keptGraphs(page)).toEqual(['First']);
+  await page.getByLabel('Graph title').fill('My geometry');
+  await expect.poll(() => keptGraphs(page)).toEqual(['My geometry', 'First']);
+
+  // the list opens either one
+  await page.getByTestId('file-menu').click();
+  await page.getByTestId('open-graphs').click();
+  await expect(page.getByTestId('your-graph')).toHaveCount(2);
+  await expect(page.getByTestId('your-graph').first()).toContainText('open');
+  await page.getByTestId('your-graph').filter({ hasText: 'First' }).locator('.file-name').click();
+  await expect(page.getByLabel('Graph title')).toHaveValue('First');
+  const [id] = await cellIds(page);
+  await expect.poll(async () => (await result(page, id))?.display?.text).toBe('42');
+
+  // the next visit reopens the graph open last
+  await page.goto('./');
+  await ready(page);
+  await expect(page.getByLabel('Graph title')).toHaveValue('First');
+  expect(await keptGraphs(page)).toEqual(['First', 'My geometry']);
+
+  // deleting one takes it out of the list
+  await page.getByTestId('file-menu').click();
+  await page.getByTestId('open-graphs').click();
+  await page.getByTestId('your-graph').filter({ hasText: 'My geometry' }).getByTitle(/^Delete/).click();
+  await expect.poll(() => keptGraphs(page)).toEqual(['First']);
+  await expect(page.getByTestId('your-graph')).toHaveCount(1);
+});
+
+test('a graph saved before there was a list is moved into it, files and all', async ({ page }) => {
+  await page.goto('./?new');
+  await ready(page);
+  // as the earlier version left it
+  await page.evaluate(
+    () =>
+      new Promise<void>((done, fail) => {
+        const open = indexedDB.open('keyval-store');
+        open.onsuccess = () => {
+          const tx = open.result.transaction('keyval', 'readwrite');
+          const store = tx.objectStore('keyval');
+          store.clear();
+          store.put(JSON.stringify({ format: '3odesic', version: 1, title: 'Old graph', seed: 1, viewport: null, settings: { grid: true, axes: true, polar: false }, cells: [{ id: 'o1', type: 'code', code: 'old = open("old.txt").read()', meta: {} }] }), '3o:current');
+          store.put({ 'old.txt': btoa('kept') }, '3o:current-files');
+          tx.oncomplete = () => done();
+          tx.onerror = () => fail(tx.error);
+        };
+        open.onerror = () => fail(open.error);
+      }),
+  );
+  await page.goto('./');
+  await ready(page);
+  await expect(page.getByLabel('Graph title')).toHaveValue('Old graph');
+  await expect.poll(async () => (await result(page, 'o1'))?.display?.text).toBe("'kept'");
+  expect(await keptGraphs(page)).toEqual(['Old graph']);
+  expect(await graphFiles(page)).toEqual(['old.txt']);
+});
+
+test('a shared link opens a copy of the graph, with a preview picture, until it is taken down', async ({ page, context, browser }) => {
+  page.on('dialog', (d) => void d.accept());
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('./?new');
+  await ready(page);
+  await page.getByLabel('Graph title').fill('Shared parabola');
+  await page.locator('.cm-content').first().click();
+  await typeLine(page, 'k = 6 * 7');
+  await typeLine(page, 'threo.plot(lambda x: x**2 / 4)', false);
+  await idle(page);
+
+  await page.getByTestId('share').click();
+  // the link's preview: the graph, 1200×630
+  await expect(page.getByTestId('share-preview')).toBeVisible();
+  expect(await page.getByTestId('share-preview').evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([1200, 630]);
+  await page.getByTestId('create-link').click();
+  await expect(page.getByTestId('share-url')).toHaveValue(/^http:\/\/localhost:4173\/g\/[A-Za-z0-9]{10}$/);
+  const url = await page.getByTestId('share-url').inputValue();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  // its page has the title and picture for chats and posts
+  const html = await (await page.request.get(url)).text();
+  expect(html).toContain('<title>Shared parabola · 3odesic</title>');
+  expect(html).toContain(`<meta property="og:image" content="${url}.png" />`);
+  expect((await page.request.get(`${url}.png`)).headers()['content-type']).toBe('image/png');
+
+  // changed, the graph needs a new link; changed back, it's the same graph as the link's again
+  await page.getByLabel('Graph title').fill('Shared parabola 2');
+  await expect(page.getByTestId('create-link')).toHaveText('Make a new link');
+  await page.getByLabel('Graph title').fill('Shared parabola');
+  await expect(page.getByTestId('share-url')).toHaveValue(url);
+
+  // someone else opens it: a copy of their own, kept once they change it
+  const other = await browser.newContext();
+  const visitor = await other.newPage();
+  await visitor.goto(url);
+  await ready(visitor);
+  await expect(visitor.getByLabel('Graph title')).toHaveValue('Shared parabola');
+  const [k] = await cellIds(visitor);
+  await expect.poll(async () => (await result(visitor, k))?.display?.text).toBe('42');
+  await expect.poll(async () => (await scene(visitor)).objects.some((o) => o.kind === 'fn')).toBe(true);
+  await visitor.waitForTimeout(800);
+  expect(await keptGraphs(visitor)).toEqual([]);
+  await visitor.getByLabel('Graph title').fill('My copy');
+  await expect.poll(() => keptGraphs(visitor)).toEqual(['My copy']);
+  // and the address is the app's own again, so a reload keeps their changes
+  await expect(visitor).toHaveURL('http://localhost:4173/');
+  await visitor.reload();
+  await ready(visitor);
+  await expect(visitor.getByLabel('Graph title')).toHaveValue('My copy');
+
+  // taken down, the link opens nothing, and says so
+  await page.getByTestId('take-down').click();
+  await expect(page.getByTestId('create-link')).toHaveText('Make a link');
+  expect((await page.request.get(`${url.replace('/g/', '/api/graphs/')}`)).status()).toBe(404);
+  const again = await other.newPage();
+  await again.goto(url);
+  await expect(again.getByTestId('notice')).toContainText('There is no graph at this link');
+  await expect(again.getByLabel('Graph title')).toHaveValue('My copy');
+  await expect(again).toHaveURL('http://localhost:4173/');
+  await other.close();
 });
 
 test('undo and redo work from anywhere, a burst of typing at a time', async ({ page }) => {

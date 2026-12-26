@@ -1,16 +1,11 @@
 /* 3odesic service worker (generated at build time from src/sw-template.js).
- * - Precaches the whole app, Python and numpy included, so it works offline.
- * - Caches other Python packages (scipy, scikit-learn, …) the first time a graph imports
- *   them, from 3odesic or the Pyodide CDN, in a cache that outlives app updates (package
- *   file names carry their version).
- * - Adds cross-origin isolation headers (needed to interrupt runaway Python) on hosts
- *   that can't set them. */
+ * - Precaches the app, so it works offline. (Python runs on 3odesic.run, whose own service
+ *   worker keeps it: see src/sw-run-template.js.)
+ * - Adds cross-origin isolation headers (needed to interrupt runaway Python) on hosts that
+ *   can't set them. */
 const VERSION = '__VERSION__';
 const CACHE = '3o-' + VERSION;
 const PRECACHE = self.__PRECACHE__;
-const PACKAGES = '3o-packages';
-const PACKAGE_FILE = /\/pyodide\/.*\.(whl|zip|tar|tgz)$/;
-const CDN = 'https://cdn.jsdelivr.net';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -25,7 +20,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('3o-') && k !== CACHE && k !== PACKAGES).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('3o-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -39,35 +34,19 @@ function isolate(response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
-/** Cache-first for a package file; stored after the first successful download. */
-function packageFile(req, wrap) {
-  return caches.open(PACKAGES).then((c) =>
-    c.match(req, { ignoreSearch: true, ignoreVary: true }).then((hit) =>
-      hit
-        ? wrap(hit)
-        : fetch(req).then((res) => {
-          if (res.ok) void c.put(req, res.clone());
-          return wrap(res);
-        }),
-    ),
-  );
-}
-
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin === CDN && PACKAGE_FILE.test(url.pathname)) {
-    event.respondWith(packageFile(req, (r) => r));
-    return;
-  }
   if (url.origin !== self.location.origin) return;
   if (req.mode === 'navigate') {
-    // network first, so a new version shows up; the cached shell when offline
+    // network first, so a new version shows up; the cached shell when offline. Only the app's
+    // own page is kept: a link's page (/g/<id>) is the same app with the link's title in it.
+    const root = url.pathname === new URL('./', self.location.href).pathname;
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && root) {
             const copy = res.clone();
             void caches.open(CACHE).then((c) => c.put('./', copy));
           }
@@ -81,6 +60,6 @@ self.addEventListener('fetch', (event) => {
     caches
       .open(CACHE)
       .then((c) => c.match(req, { ignoreSearch: true, ignoreVary: true }))
-      .then((hit) => (hit ? isolate(hit) : PACKAGE_FILE.test(url.pathname) ? packageFile(req, isolate) : fetch(req).then(isolate))),
+      .then((hit) => (hit ? isolate(hit) : fetch(req).then(isolate))),
   );
 });
