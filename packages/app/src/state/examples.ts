@@ -1,20 +1,22 @@
 import { cell, newSeed, type GraphDoc } from './doc';
+import { HELLO } from './hello';
 
-function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cells'], settings: Partial<GraphDoc['settings']> = {}): GraphDoc {
-  return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true, polar: false, ...settings }, cells };
+function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cells'], settings: Partial<GraphDoc['settings']> = {}, ink?: GraphDoc['ink']): GraphDoc {
+  return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true, polar: false, ...settings }, cells, ...(ink ? { ink } : {}) };
 }
 
-/** The first graph a visitor sees: write a word, and a network reads it. */
+/** The first graph a visitor sees: a word written on it, which a network reads, and room to write their own. */
 export function starterDoc(): GraphDoc {
+  const pen = cell('ink = threo.ink()\nthreo.button("clear", ink.clear)\nthreo.button("undo", ink.undo)');
   return doc('Handwriting', [-1, 11, -3, 5], [
-    cell('Write a word on the graph with your mouse or a finger, one letter beside the next. A small neural network, trained with threo.nn, reads each letter as you write, right here in your browser. The ✎ button switches between writing and moving the graph.', 'note'),
-    cell('ink = threo.ink()\nthreo.button("clear", ink.clear)\nthreo.button("undo", ink.undo)'),
+    cell('A small neural network, trained with threo.nn, reads what is written on the graph, right here in your browser. Press clear and write a word of your own with your mouse or a finger, one letter beside the next: it reads each letter as you write. The ✎ button switches between writing and moving the graph.', 'note'),
+    pen,
     cell('reader = threo.model("letters")'),
     cell('word = reader.read(ink)'),
     cell('letters = ink.letters()'),
     cell('guesses = reader.guess(letters)'),
     cell('# each guess above its letter\nfor L, (ch, p) in zip(letters, guesses):\n    x0, x1, y0, y1 = L.bounds\n    tag = f"{ch} {p:.0%}"\n    threo.plot(threo.label(tag, (x0, y1)))'),
-  ], { axes: false });
+  ], { axes: false }, { [pen.id]: [HELLO] });
 }
 
 function teach(): GraphDoc {
@@ -71,6 +73,21 @@ function animation(): GraphDoc {
     cell('v = threo.state(0.0)\n\n@threo.loop(fps=60)\ndef fall(dt):\n    v.value -= 9.8 * dt\n    ball.y += v.value * dt\n    if ball.y < 0:\n        ball.y = 0\n        v.value = -v.value * 0.85'),
     cell('height = round(ball.y, 2)'),
   ]);
+}
+
+function snake(): GraphDoc {
+  return doc('Snake', [-1, 21, -1.5, 16], [
+    cell('Snake, played with the keyboard. Click the board, then steer with the arrow keys or W A S D: @threo.on_key calls a function when a key is pressed. Eat the red apples to grow, and don\'t run into the walls or yourself. Space starts a new game. On a phone, steer with the buttons in the last cell. Move the speed slider to change how many squares a second it moves.', 'note'),
+    cell('W, H = 20, 14  # the board, in squares\na, b = 0.08, 0.92  # a tile\'s corners\nTILE = threo.polygon((a, a), (b, a),\n                     (b, b), (a, b))\n\nboard = threo.polygon((0, 0), (W, 0),\n                      (W, H), (0, H))\nthreo.plot(board, color="gray", fill=0.08)'),
+    cell('snake = threo.pointarray([])  # head first\napple = threo.point(0, 0)\nheading = threo.state(None)  # no key yet\nover = threo.state(False)\n\ndef new_game():\n    snake.set([(6, 7), (5, 7), (4, 7)])\n    apple.set(14, 7)\n    heading.value = None\n    over.value = False\n\nnew_game()'),
+    cell('UP, DOWN = (0, 1), (0, -1)\nLEFT, RIGHT = (-1, 0), (1, 0)\nKEYS = {"up": UP, "down": DOWN,\n        "left": LEFT, "right": RIGHT,\n        "w": UP, "s": DOWN, "a": LEFT, "d": RIGHT}\n\ndef turn(d):\n    # never straight back into its own neck\n    if not over.value and snake[0] + d != snake[1]:\n        heading.value = d\n\n@threo.on_key\ndef steer(key):\n    if key in KEYS:\n        turn(KEYS[key])\n    elif key == "space":\n        new_game()'),
+    cell('speed = 8', 'code', { meta: { slider: { min: 2, max: 20, step: 1 } } }),
+    cell('@threo.loop(fps=speed)\ndef move():\n    if over.value or heading.value is None:\n        return\n    head = snake[0] + heading.value\n    inside = 0 <= head.x < W and 0 <= head.y < H\n    # (the head may follow its tail)\n    if not inside or head in snake[:-1]:\n        over.value = True\n        return\n    snake.insert(0, head)\n    if head == apple:\n        # it grows (the tail stays), and a new\n        # apple appears where the snake isn\'t\n        free = [(x, y) for x in range(W)\n                for y in range(H) if (x, y) not in snake]\n        apple.set(*threo.choice(free))\n    else:\n        snake.pop()'),
+    cell('score = len(snake) - 3'),
+    cell('if over.value:\n    status = f"Game over, score {score}. Space plays again."\nelif heading.value is None:\n    status = "Click the board, then press an arrow key."\nelse:\n    status = f"score {score}"\nstatus'),
+    cell('for i, (x, y) in enumerate(snake):\n    color = "teal" if i == 0 else "green"\n    tile = threo.translate(TILE, x, y)\n    threo.plot(tile, color=color, fill=0.9)\napple_xy = apple + (0.5, 0.5)\nthreo.plot(threo.circle(apple_xy, 0.38), color="red", fill=0.9)\nthreo.plot(threo.label(status, (0, H)))'),
+    cell('# on a phone, steer with these\nthreo.button("←", lambda: turn(LEFT))\nthreo.button("↑", lambda: turn(UP))\nthreo.button("↓", lambda: turn(DOWN))\nthreo.button("→", lambda: turn(RIGHT))\nthreo.button("new game", new_game)'),
+  ], { grid: false, axes: false });
 }
 
 function kmeans(): GraphDoc {
@@ -137,6 +154,7 @@ export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
   { name: 'Regression', make: regression },
   { name: 'Geometry', make: geometry },
   { name: 'Animation', make: animation },
+  { name: 'Snake', make: snake },
   { name: 'k-means', make: kmeans },
   { name: 'Polar', make: polar },
   { name: 'Neural network', make: neuralNetwork },

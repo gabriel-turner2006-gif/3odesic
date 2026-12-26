@@ -374,6 +374,11 @@ class Kernel:
         self._too_big: list[str] = []  # files that grew past MAX_FILE_BYTES, to say so once
         self._files_for_sync: set[str] = set()  # files that came with a graph being opened
         self._files_coming: set[str] = set()  # files arriving over several messages, so far
+        # What was written on each cell's inks, which the graph keeps (its `ink`): cell id → the
+        # strokes of each threo.ink() the cell makes, in the order it makes them.
+        self.ink_kept: dict[str, list[list[np.ndarray]]] = {}
+        self._inks: dict[str, list[Any]] = {}  # the inks each cell made on its last run
+        self._ink_changed: set[str] = set()  # cells whose inks changed, to send to the graph
         self.on_cell_start = on_cell_start
         self.cells: dict[str, Cell] = {}
         self.order: list[str] = []
@@ -429,7 +434,7 @@ class Kernel:
             try:
                 if kind == "sync":
                     await self._sync(msg.get("cells", []), msg.get("origin", "typing"), msg.get("timeouts") or [],
-                                     msg.get("seed"))
+                                     msg.get("seed"), msg.get("ink"))
                 elif kind == "run":
                     ids = msg.get("ids") or [c for c in self.order if self.cells[c].kind == "code"]
                     await self._run_roots(set(ids), msg.get("origin", "explicit"))
@@ -465,13 +470,21 @@ class Kernel:
 
     # -- syncing cells ----------------------------------------------------------------------
 
-    async def _sync(self, cells: Iterable[Any], origin: str, timeouts: Iterable[str], seed: Any = None) -> None:
+    async def _sync(self, cells: Iterable[Any], origin: str, timeouts: Iterable[str], seed: Any = None,
+                    ink: Any = None) -> None:
         cells = [dict(c) if not isinstance(c, dict) else c for c in cells]
         roots: set[str] = set()
         if seed is not None and int(seed) != RT.global_seed:
             # a new seed (reroll, or another graph) changes every random draw
             RT.global_seed = int(seed)
             roots |= {c.id for c in self._code_cells()}
+        if isinstance(ink, dict):
+            # what the graph keeps written on its inks (all of it: a graph opened, or a new Python)
+            kept = parse_ink(ink)
+            roots |= {cid for cid in set(kept) | set(self.ink_kept)
+                      if cid in self.cells and not _same_ink(kept.get(cid), self.ink_kept.get(cid))}
+            self.ink_kept = kept
+            self._ink_changed.clear()
         new_ids = [str(c["id"]) for c in cells]
         keep = set(new_ids)
         for cid in [c for c in self.order if c not in keep]:
@@ -808,6 +821,7 @@ class Kernel:
             self.widgets.pop(wid, None)
         c.widgets = []
         RT.scene.remove_owner(c.id)
+        self._inks.pop(c.id, None)
         c.extra_plots = 0
         c.run_token += 1
         if remove_defs:
@@ -1115,6 +1129,47 @@ class Kernel:
             h.source.add(np.column_stack([xs, ys]))
         await self._propagate("ink")
 
+    def adopt_ink(self, obj: Any) -> None:
+        """A cell made an ink (``threo.ink()``): it starts with what the graph kept written on it,
+        and from now on what is written on it is kept."""
+        ctx = current()
+        if ctx is None or ctx.cell_id not in self.cells:
+            return
+        inks = self._inks.setdefault(ctx.cell_id, [])
+        kept = self.ink_kept.get(ctx.cell_id) or []
+        if len(inks) < len(kept):
+            obj._strokes = [s.copy() for s in kept[len(inks)]]
+        inks.append(obj)
+
+    def ink_changed(self, obj: Any) -> None:
+        """An ink's strokes changed. Changes made outside cell runs (drawing, a button, a loop) are
+        kept with the graph; a cell's own code drawing on it while it runs is not, as that code
+        runs again (like ``notify_changed``)."""
+        ctx = current()
+        if ctx is not None and ctx.in_run:
+            return
+        for cid, inks in self._inks.items():
+            if any(i is obj for i in inks):
+                self._ink_changed.add(cid)
+                return
+
+    def _take_ink(self) -> dict[str, Any]:
+        """The cells whose inks changed since the last update: their strokes, for the graph to
+        keep (None: nothing written on them)."""
+        out: dict[str, Any] = {}
+        for cid in sorted(self._ink_changed):
+            if cid not in self.cells:
+                continue
+            strokes = [[s.copy() for s in i._strokes] for i in self._inks.get(cid, [])]
+            if any(strokes):
+                self.ink_kept[cid] = strokes
+                out[cid] = [[encode_stroke(s) for s in ss] for ss in strokes]
+            else:
+                self.ink_kept.pop(cid, None)
+                out[cid] = None
+        self._ink_changed.clear()
+        return out
+
     async def _files_msg(self, msg: dict) -> None:
         """Files added to or removed from the graph: written to (or deleted from) the working
         folder, where cells read them by name. ``keep`` leaves files that are already there alone
@@ -1330,13 +1385,16 @@ class Kernel:
                 h._reported = True  # type: ignore[attr-defined]
                 self._dirty.add(h.owner)
         files = self._scan_files() if self.watch_files else {}
-        if not ops and not self._dirty and not files:
+        ink = self._take_ink()
+        if not ops and not self._dirty and not files and not ink:
             return
         results = {cid: self._payload(self.cells[cid]) for cid in sorted(self._dirty) if cid in self.cells}
         self._dirty.clear()
         msg = {"type": "update", "ops": ops, "results": results, "active": self._active_count()}
         if files:
             msg["files"] = files
+        if ink:
+            msg["ink"] = ink
         if self._too_big:
             msg["filesTooBig"], self._too_big = self._too_big, []
         text, bufs = encode_with_buffers(msg)
@@ -1368,6 +1426,52 @@ class Kernel:
 
 # --------------------------------------------------------------------------------------------
 # helpers
+
+
+# What a graph keeps written on its inks (its `ink`): cell id → a list per threo.ink() in the cell →
+# a list of strokes → [x0, y0, x1, y1, …]. It can come from anywhere (a shared graph), so there
+# are limits.
+MAX_INK_NUMBERS = 400_000
+
+
+def encode_stroke(s: np.ndarray) -> list[float]:
+    """A stroke as the graph keeps it: x, y, x, y, … to 6 significant digits."""
+    return [float(f"{v:.6g}") for v in s.ravel()]
+
+
+def parse_ink(raw: Any) -> dict[str, list[list[np.ndarray]]]:
+    """A graph's `ink`, checked: anything that isn't strokes of finite numbers is left out."""
+    from .ink import _as_stroke
+
+    out: dict[str, list[list[np.ndarray]]] = {}
+    budget = MAX_INK_NUMBERS
+    for cid, inks in (raw.items() if isinstance(raw, dict) else ()):
+        if not isinstance(cid, str) or not isinstance(inks, (list, tuple)):
+            continue
+        cell: list[list[np.ndarray]] = []
+        for strokes in inks:
+            kept: list[np.ndarray] = []
+            for s in strokes if isinstance(strokes, (list, tuple)) else ():
+                if not isinstance(s, (list, tuple)) or len(s) % 2 or len(s) > budget:
+                    continue
+                try:
+                    arr = _as_stroke(np.asarray(s, dtype=float))
+                except (TypeError, ValueError):
+                    continue
+                if len(arr):
+                    budget -= len(s)
+                    kept.append(arr)
+            cell.append(kept)
+        if any(cell):
+            out[cid] = cell
+    return out
+
+
+def _same_ink(a: list[list[np.ndarray]] | None, b: list[list[np.ndarray]] | None) -> bool:
+    a, b = a or [], b or []
+    return len(a) == len(b) and all(
+        len(x) == len(y) and all(s.shape == t.shape and np.allclose(s, t) for s, t in zip(x, y))
+        for x, y in zip(a, b))
 
 
 def _contains(v: Any, ids: set[int]) -> bool:

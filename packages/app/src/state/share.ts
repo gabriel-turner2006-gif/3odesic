@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { get, update } from 'idb-keyval';
 import { bridge } from './bridge';
-import { parseDoc, type GraphDoc } from './doc';
+import { parseDoc, validInk, type GraphDoc } from './doc';
 import { currentGraph, keep, startGraph } from './graphs';
 
 /**
@@ -35,10 +35,12 @@ export async function loadShares(): Promise<void> {
   useShares.setState({ links: Array.isArray(links) ? links : [] });
 }
 
-/** The graph as it is shared: `format` first, which is how the Worker recognises one. */
+/** The graph as it is shared: `format` first, which is how the Worker recognises one. Ink goes
+ * only for the cells it has (the open graph keeps a deleted cell's, for undo). */
 function serialize(doc: GraphDoc): string {
-  const { format: _format, version: _version, ...rest } = doc;
-  return JSON.stringify({ format: '3odesic', version: 1, ...rest });
+  const { format: _format, version: _version, ink: _ink, ...rest } = doc;
+  const ink = validInk(doc.ink, new Set(doc.cells.map((c) => c.id)));
+  return JSON.stringify({ format: '3odesic', version: 1, ...rest, ...(ink ? { ink } : {}) });
 }
 
 /** What a link holds, apart from where the view is (moving around isn't a change). */

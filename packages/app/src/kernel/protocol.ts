@@ -1,4 +1,5 @@
 import type { SceneOp } from '@3odesic/protocol';
+import type { InkKept } from '../state/doc';
 
 /** Where a run came from. Runs started by typing, dragging or sliders get a time limit. */
 export type Origin = 'typing' | 'load' | 'explicit' | 'drag' | 'widget' | 'slider' | 'viewport' | 'ink' | 'key' | 'files';
@@ -10,7 +11,9 @@ export interface SyncCell {
 }
 
 export type KernelMsg =
-  | { type: 'sync'; cells: SyncCell[]; origin: Origin; seed?: number; timeouts?: string[] }
+  /** `ink`: everything the graph keeps written on its inks, sent when the kernel doesn't have it
+   * (a graph opened, or a new Python). */
+  | { type: 'sync'; cells: SyncCell[]; origin: Origin; seed?: number; timeouts?: string[]; ink?: InkKept }
   | { type: 'run'; ids?: string[]; origin: Origin }
   | { type: 'drag'; id: string; index: number; x: number; y: number; phase: 'move' | 'end' }
   | { type: 'viewport'; xmin: number; xmax: number; ymin: number; ymax: number; width: number; height: number }
@@ -99,6 +102,9 @@ export interface KernelUpdate {
   files?: Record<string, string | null>;
   /** Files the cells made that are too big for the graph to keep (it lets go of its copy). */
   filesTooBig?: string[];
+  /** Cells whose inks were written on (drawn, cleared, undone): what each holds now, for the graph
+   * to keep (null: nothing). */
+  ink?: Record<string, number[][][] | null>;
 }
 
 /** One public name of threo, as the Reference page and autocomplete show it. */

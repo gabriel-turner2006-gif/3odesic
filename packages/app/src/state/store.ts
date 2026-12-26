@@ -56,6 +56,9 @@ export interface Store {
   /** Add (base64) or remove (null) files the graph keeps. Not an edit of the cells: undo
    * leaves files alone, and the kernel isn't asked to re-run anything here. */
   setFiles(files: Record<string, string | null>): void;
+  /** What is now written on these cells' inks (null: nothing), as the kernel reports it. Like
+   * files, not an edit of the cells: undo leaves it alone (the ink's own undo takes back strokes). */
+  setInk(ink: Record<string, number[][][] | null>): void;
   requestFocus(id: string, at?: 'start' | 'end'): void;
   setActive(id: string | null): void;
   undo(): void;
@@ -225,13 +228,24 @@ export const useStore = create<Store>((set, get) => ({
     });
   },
 
+  setInk(ink) {
+    set((s) => {
+      const next = { ...(s.doc.ink ?? {}) };
+      for (const [id, strokes] of Object.entries(ink)) {
+        if (strokes === null) delete next[id];
+        else next[id] = strokes;
+      }
+      return { doc: { ...s.doc, ink: Object.keys(next).length ? next : undefined } };
+    });
+  },
+
   undo() {
     const s = get();
     const prev = s.past[s.past.length - 1];
     if (!prev) return;
     recent.clear();
-    // undo is for the cells: the graph's files stay as they are
-    set((st) => ({ doc: { ...prev, files: st.doc.files }, past: st.past.slice(0, -1), future: [st.doc, ...st.future], ...bump(st, 'explicit', true) }));
+    // undo is for the cells: the graph's files and ink stay as they are
+    set((st) => ({ doc: { ...prev, files: st.doc.files, ink: st.doc.ink }, past: st.past.slice(0, -1), future: [st.doc, ...st.future], ...bump(st, 'explicit', true) }));
   },
 
   redo() {
@@ -239,7 +253,7 @@ export const useStore = create<Store>((set, get) => ({
     const next = s.future[0];
     if (!next) return;
     recent.clear();
-    set((st) => ({ doc: { ...next, files: st.doc.files }, past: [...st.past, st.doc], future: st.future.slice(1), ...bump(st, 'explicit', true) }));
+    set((st) => ({ doc: { ...next, files: st.doc.files, ink: st.doc.ink }, past: [...st.past, st.doc], future: st.future.slice(1), ...bump(st, 'explicit', true) }));
   },
 
   applyUpdate(u) {

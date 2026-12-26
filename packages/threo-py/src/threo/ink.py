@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 
+from ._runtime import RT
 from .observable import Observable
 
 __all__ = ["Ink", "ink", "raster", "split"]
@@ -121,6 +122,11 @@ class Ink(Observable):
     def __init__(self, strokes: Any = None):
         self._strokes: list[np.ndarray] = [s for s in (_as_stroke(s) for s in strokes or []) if len(s)]
 
+    def _changed(self) -> None:
+        super()._changed()
+        if RT.kernel is not None:
+            RT.kernel.ink_changed(self)
+
     # -- strokes --------------------------------------------------------------------------------
     def __len__(self) -> int:
         return len(self._strokes)
@@ -197,9 +203,15 @@ def ink(strokes: Any = None, *, color: str = "black", width: float = 3) -> Ink:
     moving the graph (two fingers always move and zoom). Clear it with ``ink.clear()``, for
     example from ``threo.button("clear", ink.clear)``, or take back a stroke with ``ink.undo()``.
     ``ink.letters()`` splits what was written into letters, for ``threo.model("letters")``.
+
+    In 3odesic, what is written on it is kept with the graph: it is still there when the graph is
+    opened again or shared, and when its cell runs again. ``strokes`` are what it starts with
+    until something is written on it.
     """
     from .plotting import plot
 
     obj = Ink(strokes)
+    if RT.kernel is not None:
+        RT.kernel.adopt_ink(obj)
     plot(obj, color=color, width=width)
     return obj

@@ -29,7 +29,12 @@ export interface GraphDoc {
   /** Files the graph keeps, as base64: files dropped onto it and files its cells wrote. Cells
    * open them by name. (With the `threo` command they are files in the folder instead.) */
   files?: Record<string, string>;
+  /** What was written on the graph with the pen: for each cell that makes inks (`threo.ink()`), the
+   * strokes of each one, in the order the cell makes them, each stroke as `[x0, y0, x1, y1, …]`. */
+  ink?: InkKept;
 }
+
+export type InkKept = Record<string, number[][][]>;
 
 /** A name a graph's file can have: no folders, nothing hidden (as in threo.kernel). */
 export const FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_ .()+-]{0,119}$/;
@@ -48,6 +53,29 @@ function validFiles(f: unknown): Record<string, string> | undefined {
   const out: Record<string, string> = {};
   for (const [name, data] of Object.entries(f as Record<string, unknown>)) {
     if (validFile(name, data)) out[name] = data;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The most numbers a graph's ink holds (as in threo.kernel). */
+const MAX_INK_NUMBERS = 400_000;
+
+/** A graph's ink, checked (it can come from anywhere: a shared graph, a file, a graph's code):
+ * strokes of finite numbers, for cells the graph has (`cells`), or for any cell if not given. */
+export function validInk(ink: unknown, cells?: Set<string>): InkKept | undefined {
+  if (!ink || typeof ink !== 'object' || Array.isArray(ink)) return undefined;
+  const out: InkKept = {};
+  let budget = MAX_INK_NUMBERS;
+  for (const [id, inks] of Object.entries(ink as Record<string, unknown>)) {
+    if ((cells && !cells.has(id)) || !Array.isArray(inks)) continue;
+    const cell = inks.map((strokes) =>
+      (Array.isArray(strokes) ? strokes : []).filter((s): s is number[] => {
+        const ok = Array.isArray(s) && s.length > 0 && s.length % 2 === 0 && s.length <= budget && s.every((v) => typeof v === 'number' && Number.isFinite(v));
+        if (ok) budget -= s.length;
+        return ok;
+      }),
+    );
+    if (cell.some((strokes) => strokes.length)) out[id] = cell;
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -93,6 +121,15 @@ function validViewport(v: unknown): v is [number, number, number, number] {
 export function parseDoc(text: string): GraphDoc {
   const d = JSON.parse(text) as Partial<GraphDoc>;
   if (d.format !== '3odesic' || !Array.isArray(d.cells)) throw new Error('not a 3odesic graph file');
+  const cells: Cell[] = d.cells.map((c) => ({
+    id: String(c.id || newId()),
+    type: (['code', 'note', 'folder'] as const).includes(c.type) ? c.type : 'code',
+    code: String(c.code ?? ''),
+    parent: c.parent ?? null,
+    meta: c.meta ?? {},
+  }));
+  // only for cells the graph has (the open graph keeps a deleted cell's ink, so undo brings it back)
+  const ink = validInk(d.ink, new Set(cells.map((c) => c.id)));
   return {
     format: '3odesic',
     version: 1,
@@ -100,14 +137,9 @@ export function parseDoc(text: string): GraphDoc {
     seed: typeof d.seed === 'number' ? d.seed : newSeed(),
     viewport: validViewport(d.viewport) ? d.viewport : null,
     settings: { grid: d.settings?.grid ?? true, axes: d.settings?.axes ?? true, polar: d.settings?.polar ?? false },
-    cells: d.cells.map((c) => ({
-      id: String(c.id || newId()),
-      type: (['code', 'note', 'folder'] as const).includes(c.type) ? c.type : 'code',
-      code: String(c.code ?? ''),
-      parent: c.parent ?? null,
-      meta: c.meta ?? {},
-    })),
+    cells,
     ...(validFiles(d.files) ? { files: validFiles(d.files) } : {}),
+    ...(ink ? { ink } : {}),
   };
 }
 
