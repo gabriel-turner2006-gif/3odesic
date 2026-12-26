@@ -19,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "3odesic",
-      // "database_id": printed by `npx wrangler d1 create 3odesic` (README, "Deploy")
+      "database_id": "edbadc34-18c9-4133-860f-d609cee1033d",
       "migrations_dir": "./packages/app/worker/migrations"
     }
   ],
