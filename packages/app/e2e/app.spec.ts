@@ -95,7 +95,7 @@ test('typing the four-line example draws 100 points as you type', async ({ page 
   expect(errors).toEqual([]);
 });
 
-test('the opening graph reads a word written on it', async ({ page }) => {
+test('the opening graph reads the word written on it, and one written in its place', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('./?fresh');
@@ -103,8 +103,13 @@ test('the opening graph reads a word written on it', async ({ page }) => {
   const wordId = (await cellIds(page))[3];
   const word = async () => (await result(page, wordId))?.display?.text;
   const labels = async () => (await scene(page)).objects.filter((o) => o.kind === 'label').length;
-  await expect.poll(word).toBe("''");
+  // it opens with a word written on it, read letter by letter
+  await expect.poll(word).toBe("'Hello'");
+  await expect.poll(labels).toBe(5);
   await expect(page.locator('.threo-pen')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'clear', exact: true }).click();
+  await expect.poll(word).toBe("''");
+  await expect.poll(labels).toBe(0);
 
   // write in graph units, wherever the graph is on the screen
   const box = (await page.getByTestId('graph').boundingBox())!;
@@ -130,6 +135,47 @@ test('the opening graph reads a word written on it', async ({ page }) => {
   await expect.poll(word).toBe("''");
   await expect.poll(labels).toBe(0);
   expect(errors).toEqual([]);
+});
+
+test('what is written on a graph is kept with it, and goes with its link', async ({ page, context, browser }) => {
+  page.on('dialog', (d) => void d.accept());
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('./?fresh');
+  await ready(page);
+  const wordId = (await cellIds(page))[3];
+  const word = async (p: Page) => (await result(p, wordId))?.display?.text;
+  await expect.poll(() => word(page)).toBe("'Hello'");
+  await page.getByRole('button', { name: 'clear', exact: true }).click();
+  await expect.poll(() => word(page)).toBe("''");
+  const write = await writer(page);
+  await write([[1, 0], [1, 3]]);
+  await write([[2.6, 0], [2.6, 3]]);
+  await write([[1, 1.5], [2.6, 1.5]]);
+  await write([[4, 0], [4, 1.8]]);
+  await write([[4, 2.6]]);
+  await expect.poll(() => word(page), { timeout: 15_000 }).toBe("'Hi'");
+  // the graph keeps the five strokes, for the ink's cell
+  const inkId = (await cellIds(page))[1];
+  await expect.poll(() => page.evaluate((id) => (window as any).__3o.store.getState().doc.ink?.[id]?.[0]?.length, inkId)).toBe(5);
+
+  // opened again, the graph still has it
+  await page.waitForTimeout(900);
+  await page.goto('./');
+  await ready(page);
+  await expect.poll(() => word(page)).toBe("'Hi'");
+
+  // and so does whoever opens its link
+  await page.getByTestId('share').click();
+  await page.getByTestId('create-link').click();
+  await expect(page.getByTestId('share-url')).toHaveValue(/\/g\/[A-Za-z0-9]{10}$/);
+  const url = await page.getByTestId('share-url').inputValue();
+  const other = await browser.newContext();
+  const visitor = await other.newPage();
+  await visitor.goto(url);
+  await ready(visitor);
+  await expect.poll(() => word(visitor)).toBe("'Hi'");
+  await page.getByTestId('take-down').click();
+  await other.close();
 });
 
 test('dragging a point re-runs only the cells that depend on it', async ({ page }) => {
@@ -974,6 +1020,34 @@ test('keys pressed on the graph reach on_key and keydown', async ({ page }) => {
     key('keydown', 'b');
   });
   await expect.poll(async () => (await result(page, logId))?.display?.items?.slice(-4).join(' ')).toBe("'a' True 'b' False");
+});
+
+test('the Snake example is played with the keyboard, or with buttons', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./?fresh');
+  await ready(page);
+  await openExample(page, 'Snake');
+  await expect(page.getByLabel('Graph title')).toHaveValue('Snake');
+  const ids = await cellIds(page);
+  const score = async () => Number((await result(page, ids[6]))?.display?.text);
+  const status = async () => (await result(page, ids[7]))?.display?.text;
+  const waiting = "'Click the board, then press an arrow key.'";
+  await expect.poll(status).toBe(waiting);
+  // it waits for a key, then heads for the apple straight ahead, and on into the wall
+  await page.getByTestId('graph').click({ position: { x: 300, y: 300 } });
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(score).toBeGreaterThanOrEqual(1);
+  await expect.poll(status).toMatch(/^'Game over, score [1-9]\d*\. Space plays again\.'$/);
+  await page.keyboard.press('Space');
+  await expect.poll(status).toBe(waiting);
+  expect(await score()).toBe(0);
+  // on a phone, buttons steer
+  await page.getByRole('button', { name: '↑', exact: true }).click();
+  await expect.poll(status).toBe("'score 0'");
+  await page.getByRole('button', { name: 'new game', exact: true }).click();
+  await expect.poll(status).toBe(waiting);
+  expect(errors).toEqual([]);
 });
 
 test('the symbols example learns what you teach it, and keeps it with the graph', async ({ page }) => {

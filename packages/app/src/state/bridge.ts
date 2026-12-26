@@ -2,7 +2,7 @@ import type { Graph2D } from '@3odesic/renderer';
 import { KernelClient } from '../kernel/client';
 import { LOCAL } from '../local';
 import type { KernelUpdate, SyncCell } from '../kernel/protocol';
-import { FILE_NAME, validFile } from './doc';
+import { FILE_NAME, validFile, validInk, type InkKept } from './doc';
 import { useStore } from './store';
 
 /**
@@ -29,6 +29,9 @@ export class Bridge {
   private foreignRan = false;
   /** This Python has been given a graph's code or files, which a graph from elsewhere mustn't see. */
   private exposed = false;
+  /** The graph's ink as the kernel has it (the same object as the document's when they agree),
+   * or null when it doesn't have the graph's ink yet. */
+  private kernelInk: InkKept | undefined | null = null;
 
   constructor() {
     const st = useStore.getState();
@@ -81,6 +84,7 @@ export class Bridge {
   opening(foreign: boolean): void {
     if (this.kernel.started && (this.foreignRan || (foreign && this.exposed))) {
       this.kernelFiles.clear();
+      this.kernelInk = null;
       this.lastSync = '';
       this.timeouts = [];
       useStore.getState().setKernel({ status: 'booting', stage: 'Starting Python…', busy: false, active: 0, loading: undefined });
@@ -124,6 +128,7 @@ export class Bridge {
       }
       if (!LOCAL) useStore.getState().setFiles(files);
     }
+    if (u.ink) this.keepInk(u.ink);
     if (u.filesTooBig?.length) {
       const names = u.filesTooBig.join(', ');
       const one = u.filesTooBig.length === 1;
@@ -136,6 +141,21 @@ export class Bridge {
       );
     }
     useStore.getState().applyUpdate(u);
+  }
+
+  /** Keep what was written on the graph's inks (from the graph's code, so checked), for the
+   * graph's own cells: an update from before another graph opened says nothing about it. */
+  private keepInk(reported: Record<string, number[][][] | null>): void {
+    const st = useStore.getState();
+    const cells = new Set(st.doc.cells.map((c) => c.id));
+    const ink: Record<string, number[][][] | null> = {};
+    for (const [id, strokes] of Object.entries(reported)) {
+      if (cells.has(id)) ink[id] = strokes === null ? null : validInk({ [id]: strokes })?.[id] ?? null;
+    }
+    if (!Object.keys(ink).length) return;
+    const agreed = this.kernelInk === st.doc.ink;
+    st.setInk(ink);
+    if (agreed) this.kernelInk = useStore.getState().doc.ink;
   }
 
   /** Send the kernel the graph's files that it doesn't have yet (and say which are gone), and
@@ -193,19 +213,22 @@ export class Bridge {
     this.syncTimer = setTimeout(() => this.sync(origin), delay);
   }
 
-  /** Send the current cells; the kernel works out what changed. */
+  /** Send the current cells (and the graph's ink, if the kernel doesn't have it); the kernel
+   * works out what changed. */
   sync(origin = useStore.getState().change.origin, force = false): void {
     this.syncTimer = null;
     if (!this.kernel.ready) return;
-    const cells: SyncCell[] = useStore.getState().doc.cells.map((c) => ({ id: c.id, code: c.code, kind: c.type }));
-    const key = JSON.stringify(cells) + useStore.getState().doc.seed;
-    if (!force && key === this.lastSync && !this.timeouts.length) return;
+    const doc = useStore.getState().doc;
+    const cells: SyncCell[] = doc.cells.map((c) => ({ id: c.id, code: c.code, kind: c.type }));
+    const key = JSON.stringify(cells) + doc.seed;
+    const sendInk = force || origin === 'load' || doc.ink !== this.kernelInk;
+    if (!force && key === this.lastSync && !this.timeouts.length && !sendInk) return;
     this.lastSync = key;
     const timeouts = this.timeouts;
     this.timeouts = [];
-    const seed = useStore.getState().doc.seed;
     if (cells.some((c) => c.code.trim())) this.exposed = true;
-    this.kernel.send({ type: 'sync', cells, origin, seed, ...(timeouts.length ? { timeouts } : {}) });
+    this.kernel.send({ type: 'sync', cells, origin, seed: doc.seed, ...(timeouts.length ? { timeouts } : {}), ...(sendInk ? { ink: doc.ink ?? {} } : {}) });
+    if (sendInk) this.kernelInk = doc.ink;
   }
 
   run(ids?: string[]): void {

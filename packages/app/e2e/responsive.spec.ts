@@ -127,6 +127,8 @@ test.describe('phone', () => {
     const lettersId = (await cellIds(page))[4];
     const letters = () => page.evaluate((id) => (window as any).__3o.results()[id]?.display?.length as number | undefined, lettersId);
     const view = () => page.evaluate(() => (window as any).__3o.graph().getViewport() as { xmin: number; ymin: number });
+    await expect.poll(letters).toBe(5); // the word it opens with
+    await page.getByRole('button', { name: 'clear', exact: true }).tap();
     await expect.poll(letters).toBe(0);
     const g = await box(page, '[data-testid="graph"]');
     const x = g.x + g.width * 0.4;

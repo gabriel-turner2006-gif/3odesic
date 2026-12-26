@@ -162,3 +162,77 @@ def test_an_I_or_an_l_takes_its_case_from_the_word():
     assert "".join(c for c, _ in word(bar_l, {"T": 1})) == "IT"
     # the network is sure: it stays
     assert "".join(c for c, _ in word({"H": 1}, {"e": 1}, {"I": 0.9, "l": 0.05}, {"o": 1})) == "HeIo"
+
+
+def test_what_is_written_is_kept_with_the_graph_and_comes_back():
+    import json
+
+    async def go():
+        h = Harness()
+        sent = {}
+
+        def emit(text, bufs):
+            sent.update(json.loads(text).get("ink") or {})
+            h._emit(text, bufs)
+
+        h.k.emit = emit
+        await h.sync("ink = threo.ink()\nthreo.button('clear', ink.clear)", "n = len(ink)")
+        pid = next(o["obj"]["id"] for o in h.ops if o["op"] == "upsert" and o["obj"]["kind"] == "ink")
+        assert sent == {}
+        await h.k.handle({"type": "ink", "id": pid, "xs": [0, 0.5], "ys": [0, 2.25]})
+        await h.k.handle({"type": "ink", "id": pid, "xs": [1], "ys": [1]})
+        assert sent == {"c0": [[[0, 0, 0.5, 2.25], [1, 1]]]}  # each stroke as x, y, x, y, …
+        # the ink's cell runs again (its code was edited): what was written stays
+        await h.edit("c0", "ink = threo.ink(color='blue')\nthreo.button('clear', ink.clear)")
+        assert h.value("n") == 2 and h.runs("c0") == 2
+
+        kept = dict(sent)
+
+        # cleared with its button: nothing is kept
+        clear = next(w for w in h.k.widgets.values() if w.describe()["label"] == "clear")
+        await h.k.handle({"type": "widget", "id": clear.id})
+        assert sent == {"c0": None} and h.value("n") == 0
+        h.k.close()
+
+        # a new Python, given the graph's ink with its cells, starts with it
+        h2 = Harness()
+        await h2.k.handle({"type": "sync", "cells": h.cells, "origin": "load", "ink": kept})
+        assert h2.value("n") == 2 and h2.value("ink").strokes[0].tolist() == [[0, 0], [0.5, 2.25]]
+        h2.k.close()
+
+    run(go())
+
+
+def test_kept_ink_replaces_the_starting_strokes_and_code_drawing_isnt_kept():
+    async def go():
+        h = Harness()
+        await h.k.handle({"type": "sync", "origin": "load", "cells": [
+            {"id": "a", "code": "ink = threo.ink([[(0, 0), (1, 1)]])\nink.add([(5, 5)])"},
+            {"id": "b", "code": "n = len(ink)"},
+        ], "ink": {"a": [[[2, 2, 3, 3], [4, 4]]], "nothing": [[[1, 1]]]}})
+        # two kept strokes instead of the one it starts with, and the one its code adds
+        assert h.value("n") == 3
+        assert h.k._take_ink() == {}  # the code's own stroke isn't kept: it runs again
+        # the graph's ink changes (another graph's, or undone): the ink's cell runs again with it
+        await h.k.handle({"type": "sync", "origin": "load", "cells": [
+            {"id": "a", "code": "ink = threo.ink([[(0, 0), (1, 1)]])\nink.add([(5, 5)])"},
+            {"id": "b", "code": "n = len(ink)"},
+        ], "ink": {}})
+        assert h.value("n") == 2
+        h.k.close()
+
+    run(go())
+
+
+def test_ink_from_elsewhere_is_checked():
+    from threo.kernel import MAX_INK_NUMBERS, parse_ink
+
+    kept = parse_ink({
+        "a": [[[0, 0, 1, 1], [1, 2, 3], "x", [None, 1], [float("nan"), 1, 2, 2]], "not a list"],
+        "b": "x", 3: [[[0, 0]]], "c": [[]],
+        "d": [[[0.0] * (MAX_INK_NUMBERS + 2)]],
+    })
+    assert list(kept) == ["a"]
+    a, = kept["a"][:1]
+    assert [s.tolist() for s in a] == [[[0, 0], [1, 1]], [[2, 2]]]
+    assert parse_ink(None) == {} and parse_ink([1, 2]) == {}
