@@ -50,10 +50,10 @@ export async function openFile(file: File): Promise<void> {
     } catch {
       parts = [text];
     }
-    await startGraph(docFromScript(file.name.replace(/\.py$/, ''), parts), { keep: true });
+    await startGraph(docFromScript(file.name.replace(/\.py$/, ''), parts), { keep: true, foreign: true });
     return;
   }
-  await startGraph(parseDoc(text), { keep: true });
+  await startGraph(parseDoc(text), { keep: true, foreign: true });
 }
 
 // -- the local app: the graph is a file in a folder, saved as it changes ----------------------

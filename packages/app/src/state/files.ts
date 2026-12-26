@@ -1,12 +1,8 @@
 /** Files a graph keeps: adding them (dropped or chosen), downloading and removing them. */
 import { LOCAL } from '../local';
 import { bridge, PIECE_CHARS } from './bridge';
-import { FILE_NAME } from './doc';
+import { FILE_NAME, MAX_FILE } from './doc';
 import { useStore } from './store';
-
-/** On the website a graph keeps its files in the browser (and in its .3o.json): at most this
- * much each, as in threo.kernel. */
-export const MAX_FILE = 25 * 1024 * 1024;
 
 /** A name a graph's file can have, made from any file name. */
 export function safeName(name: string): string {

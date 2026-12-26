@@ -51,18 +51,21 @@ async function gzip(text: string): Promise<Blob> {
   return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
 }
 
-/** Unpack a shared graph, stopping at MAX_UNPACKED (a small file can unpack to a huge one). */
+/** Unpack a shared graph, stopping at MAX_UNPACKED bytes (a small file can unpack to a huge one). */
 async function gunzip(body: ReadableStream<Uint8Array<ArrayBuffer>>): Promise<string> {
-  const reader = body.pipeThrough(new DecompressionStream('gzip')).pipeThrough(new TextDecoderStream()).getReader();
+  const reader = body.pipeThrough(new DecompressionStream('gzip')).getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
   let text = '';
   for (;;) {
     const { value, done } = await reader.read();
-    if (done) return text;
-    text += value;
-    if (text.length > MAX_UNPACKED) {
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > MAX_UNPACKED) {
       void reader.cancel();
       throw new Error('the graph is too big to open');
     }
+    text += decoder.decode(value, { stream: true });
   }
 }
 
@@ -70,7 +73,8 @@ function blob(canvas: HTMLCanvasElement, type: string, quality?: number): Promis
   return new Promise((done) => canvas.toBlob(done, type, quality));
 }
 
-/** The link's preview picture: the graph as it is on screen, 1200×630 (PNG, or JPEG if that's too big). */
+/** The link's preview picture: the graph as it is on screen when this is called, 1200×630
+ * (PNG, or JPEG if that's too big). */
 export async function picture(): Promise<Blob | null> {
   const canvas = bridge.graph?.picture(600, 315, 2);
   if (!canvas) return null;
@@ -89,8 +93,9 @@ function offline(e: unknown): Error {
   return e instanceof TypeError ? new Error("3odesic can't be reached. Are you online?") : (e as Error);
 }
 
-/** Publish the graph at a new link. The graph is kept in this browser's list, if it wasn't yet. */
+/** Publish the graph at a new link. The graph is kept in this browser's list first, if it wasn't yet. */
 export async function share(doc: GraphDoc, preview: Blob | null): Promise<SharedLink> {
+  await keep();
   const text = serialize(doc);
   const form = new FormData();
   form.set('graph', await gzip(text), 'graph.json.gz');
@@ -104,10 +109,21 @@ export async function share(doc: GraphDoc, preview: Blob | null): Promise<Shared
   }
   if (!res.ok) throw await failure(res, "3odesic couldn't share the graph");
   const out = (await res.json()) as { id: string; key: string; url: string };
-  await keep();
   const link: SharedLink = { id: out.id, url: out.url, key: out.key, title: doc.title, at: Date.now(), graph: currentGraph(), sig: await signature(doc) };
-  await update<SharedLink[]>(SHARES, (list) => [...(Array.isArray(list) ? list : []), link]);
-  await loadShares();
+  // the link is public now: it is in the list on screen whatever happens, so it can be taken down
+  useShares.setState((s) => ({ links: [...s.links, link] }));
+  try {
+    await update<SharedLink[]>(SHARES, (list) => [...(Array.isArray(list) ? list : []), link]);
+  } catch (e) {
+    // without its key saved, the link couldn't be taken down after this visit: take it down now
+    const reason = (e as Error).message;
+    try {
+      await unshare(link.id);
+    } catch {
+      throw new Error(`The link was made, but this browser couldn't save its key (${reason}), and taking it down failed too. Take it down from "Links you've shared" before you close this page.`);
+    }
+    throw new Error(`This browser couldn't save the link's key (${reason}), so the link was taken down again. Free some space in the browser and try again.`);
+  }
   return link;
 }
 
@@ -123,8 +139,8 @@ export async function unshare(id: string): Promise<void> {
   }
   // 404: it's gone already
   if (!res.ok && res.status !== 404) throw await failure(res, "3odesic couldn't take the link down");
-  await update<SharedLink[]>(SHARES, (list) => (Array.isArray(list) ? list : []).filter((l) => l.id !== id));
-  await loadShares();
+  useShares.setState((s) => ({ links: s.links.filter((l) => l.id !== id) }));
+  await update<SharedLink[]>(SHARES, (list) => (Array.isArray(list) ? list : []).filter((l) => l.id !== id)).catch(() => {});
 }
 
 /** Open the graph at a link, as a graph of the visitor's own: it joins their list once they change
@@ -143,5 +159,5 @@ export async function openShared(id: string): Promise<void> {
   } catch (e) {
     throw new Error(`The link's graph can't be opened: ${(e as Error).message}`);
   }
-  await startGraph(doc, { kept: () => history.replaceState(null, '', '/') });
+  await startGraph(doc, { link: true });
 }

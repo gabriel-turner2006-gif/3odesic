@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as I from './icons';
-import { ago, useGraphs } from './state/graphs';
+import { ago } from './state/ago';
+import { useGraphs } from './state/graphs';
 import { picture, share, signature, unshare, useShares, type SharedLink } from './state/share';
 import { useStore } from './state/store';
 
@@ -83,22 +84,26 @@ export function SharePanel() {
     };
   }, [doc]);
 
+  /** The picture on show (an object URL, let go when it is replaced or the panel closes). */
+  const shownUrl = useRef<string | null>(null);
+  const showPicture = (b: Blob | null) => {
+    if (shownUrl.current) URL.revokeObjectURL(shownUrl.current);
+    shownUrl.current = b ? URL.createObjectURL(b) : null;
+    setPreview({ blob: b, url: shownUrl.current });
+  };
+
   // the link's picture: the graph as it is when the panel opens
   useEffect(() => {
     let live = true;
-    let url: string | null = null;
     void picture()
       .catch(() => null)
-      .then((b) => {
-        if (!live) return;
-        url = b ? URL.createObjectURL(b) : null;
-        setPreview({ blob: b, url });
-      });
+      .then((b) => live && showPicture(b));
     return () => {
       live = false;
-      if (url) URL.revokeObjectURL(url);
+      if (shownUrl.current) URL.revokeObjectURL(shownUrl.current);
+      shownUrl.current = null;
     };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (all) return <AllLinks back={() => setAll(false)} />;
 
@@ -110,7 +115,11 @@ export function SharePanel() {
     setError(null);
     setBusy('Making the link…');
     try {
-      const made = await share(useStore.getState().doc, preview?.blob ?? null);
+      // the graph and its picture as they are now, together
+      const doc = useStore.getState().doc;
+      const shot = await picture().catch(() => null);
+      showPicture(shot);
+      const made = await share(doc, shot);
       copy(made.url);
     } catch (e) {
       setError((e as Error).message);

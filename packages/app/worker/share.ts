@@ -147,16 +147,62 @@ export function pictureType(b: Bytes): string | null {
   return null;
 }
 
-/** For the daily limit: who shared, without keeping their address. */
+/** For the daily limit: who shared, without keeping their address (a salted hash of it and the
+ * day, counted under `sender:<day>:<hash>` and cleared the next day). */
 async function senderOf(db: Database, ip: string, day: string): Promise<string> {
   const salt = await db.prepare("SELECT value FROM settings WHERE name = 'salt'").first<{ value: string }>();
-  return (await sha256(`${salt?.value ?? ''}:${day}:${ip}`)).slice(0, 32);
+  return `sender:${day}:${(await sha256(`${salt?.value ?? ''}:${day}:${ip}`)).slice(0, 32)}`;
+}
+
+const ADD = 'INSERT INTO counts (name, n) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET n = n + excluded.n';
+const TAKE = 'UPDATE counts SET n = MAX(0, n - ?) WHERE name = ?';
+
+/** What a graph counts against: the day's links, the sender's, and the storage. */
+interface Reservation {
+  day: string;
+  sender: string;
+  bytes: number;
+}
+
+/**
+ * Count a graph against the limits, all together or not at all, before it is stored: D1 runs a
+ * batch as one transaction, and the last statement fails it (a NULL can't go in `guard`) when any
+ * count is past its limit, so two graphs shared at once can't both take the last place. Null if
+ * a limit is reached, with the answer to give.
+ */
+async function reserve(db: Database, r: Reservation, limits: Limits): Promise<Response | null> {
+  try {
+    await db.batch([
+      db.prepare(ADD).bind(r.day, 1),
+      db.prepare(ADD).bind(r.sender, 1),
+      db.prepare(ADD).bind('bytes', r.bytes),
+      db
+        .prepare("INSERT INTO guard (ok) SELECT NULL FROM counts WHERE (name = ? AND n > ?) OR (name = ? AND n > ?) OR (name = 'bytes' AND n > ?) LIMIT 1")
+        .bind(r.day, limits.perDay, r.sender, limits.perSender, limits.totalBytes),
+    ]);
+    return null;
+  } catch (e) {
+    // which limit (the counts as they are, without this graph)
+    const rows = (await db.prepare("SELECT name, n FROM counts WHERE name IN (?, ?, 'bytes')").bind(r.day, r.sender).all<{ name: string; n: number }>()).results;
+    const n = (name: string) => rows.find((row) => row.name === name)?.n ?? 0;
+    if (n(r.sender) >= limits.perSender) return problem(429, `You've shared ${limits.perSender} graphs today, the most for one day. You can share more tomorrow.`);
+    if (n(r.day) >= limits.perDay) return problem(503, "3odesic has shared as many graphs today as it can. You can share this one tomorrow; until then, Download a copy (in the menu) and send the file.");
+    if (n('bytes') + r.bytes > limits.totalBytes) return problem(507, "3odesic has no room for more shared graphs at the moment. Download a copy (in the menu) and send the file instead.");
+    throw e;
+  }
+}
+
+/** Give back what a graph that wasn't stored counted against. */
+async function release(db: Database, r: Reservation): Promise<void> {
+  await db.batch([db.prepare(TAKE).bind(1, r.day), db.prepare(TAKE).bind(1, r.sender), db.prepare(TAKE).bind(r.bytes, 'bytes')]);
 }
 
 /** POST /api/graphs: a form with `graph` (gzipped JSON), `title`, and an optional `preview`. */
 async function publish(request: Request, env: ShareEnv, url: URL, limits: Limits, now: number): Promise<Response> {
-  const length = Number(request.headers.get('Content-Length'));
-  if (!Number.isFinite(length)) return problem(411, 'The graph was sent without its size.');
+  // the size first, before anything is read (a request without one, sent in chunks, could be any size)
+  const declared = request.headers.get('Content-Length');
+  if (declared === null || !/^\d{1,12}$/.test(declared)) return problem(411, 'The graph was sent without its size.');
+  const length = Number(declared);
   if (length > limits.graphBytes + limits.previewBytes + 64 * 1024) return problem(413, tooBig(length, limits));
   let form: FormData;
   try {
@@ -179,33 +225,31 @@ async function publish(request: Request, env: ShareEnv, url: URL, limits: Limits
     if (!imageType) return problem(400, "The preview isn't a picture.");
   }
   const title = cleanTitle(form.get('title'));
-  const size = bytes.length + (image?.length ?? 0);
 
   const day = new Date(now).toISOString().slice(0, 10);
-  const sender = await senderOf(env.DB, request.headers.get('CF-Connecting-IP') ?? 'unknown', day);
-  const mine = await env.DB.prepare('SELECT COUNT(*) AS n FROM graphs WHERE sender = ?').bind(sender).first<{ n: number }>();
-  if ((mine?.n ?? 0) >= limits.perSender) return problem(429, `You've shared ${limits.perSender} graphs today, the most for one day. You can share more tomorrow.`);
-  const counts = await env.DB.prepare("SELECT name, n FROM counts WHERE name IN ('bytes', ?)").bind(`day:${day}`).all<{ name: string; n: number }>();
-  const count = (name: string) => counts.results.find((r) => r.name === name)?.n ?? 0;
-  if (count(`day:${day}`) >= limits.perDay) return problem(503, "3odesic has shared as many graphs today as it can. You can share this one tomorrow; until then, Download a copy (in the menu) and send the file.");
-  if (count('bytes') + size > limits.totalBytes) return problem(507, "3odesic has no room for more shared graphs at the moment. Download a copy (in the menu) and send the file instead.");
+  const r: Reservation = {
+    day: `day:${day}`,
+    sender: await senderOf(env.DB, request.headers.get('CF-Connecting-IP') ?? 'unknown', day),
+    bytes: bytes.length + (image?.length ?? 0),
+  };
+  const refused = await reserve(env.DB, r, limits);
+  if (refused) return refused;
 
   const id = randomId(10);
   const key = randomId(24);
-  await env.GRAPHS.put(`g/${id}`, bytes, { httpMetadata: { contentType: 'application/gzip' } });
-  if (image && imageType) await env.GRAPHS.put(`p/${id}`, image, { httpMetadata: { contentType: imageType } });
-  const startOfDay = Date.parse(`${day}T00:00:00Z`);
   try {
+    await env.GRAPHS.put(`g/${id}`, bytes, { httpMetadata: { contentType: 'application/gzip' } });
+    if (image && imageType) await env.GRAPHS.put(`p/${id}`, image, { httpMetadata: { contentType: imageType } });
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO graphs (id, title, preview, bytes, key, sender, created) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, title, image ? 1 : 0, size, await sha256(key), sender, now),
-      env.DB.prepare("INSERT INTO counts (name, n) VALUES ('bytes', ?) ON CONFLICT (name) DO UPDATE SET n = n + excluded.n").bind(size),
-      env.DB.prepare('INSERT INTO counts (name, n) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET n = n + 1').bind(`day:${day}`),
-      // yesterday's senders aren't needed any more
-      env.DB.prepare("UPDATE graphs SET sender = '' WHERE sender != '' AND created < ?").bind(startOfDay),
-      env.DB.prepare("DELETE FROM counts WHERE name LIKE 'day:%' AND name < ?").bind(`day:${new Date(startOfDay - 7 * 86_400_000).toISOString().slice(0, 10)}`),
+      env.DB.prepare('INSERT INTO graphs (id, title, preview, bytes, key, created) VALUES (?, ?, ?, ?, ?, ?)').bind(id, title, image ? 1 : 0, r.bytes, await sha256(key), now),
+      // earlier days' senders aren't needed any more, nor last week's totals
+      env.DB.prepare("DELETE FROM counts WHERE name LIKE 'sender:%' AND name < ?").bind(`sender:${day}`),
+      env.DB.prepare("DELETE FROM counts WHERE name LIKE 'day:%' AND name < ?").bind(`day:${new Date(now - 7 * 86_400_000).toISOString().slice(0, 10)}`),
     ]);
   } catch (e) {
-    await env.GRAPHS.delete([`g/${id}`, `p/${id}`]);
+    // nothing half-stored, and nothing counted for it
+    await env.GRAPHS.delete([`g/${id}`, `p/${id}`]).catch(() => {});
+    await release(env.DB, r).catch(() => {});
     throw e;
   }
   return json({ id, key, url: `${url.origin}/g/${id}` }, 201);
@@ -248,9 +292,11 @@ async function unpublish(request: Request, env: ShareEnv, id: string): Promise<R
   if (!row) return problem(404, 'There is no graph at this link any more.');
   if (row.key !== (await sha256(key))) return problem(403, 'Only the browser that shared this link can take it down.');
   await env.GRAPHS.delete([`g/${id}`, `p/${id}`]);
+  // the storage is given back only by the request that deletes the row, so taking a link down
+  // twice at once can't give it back twice
   await env.DB.batch([
+    env.DB.prepare("UPDATE counts SET n = MAX(0, n - COALESCE((SELECT bytes FROM graphs WHERE id = ?), 0)) WHERE name = 'bytes'").bind(id),
     env.DB.prepare('DELETE FROM graphs WHERE id = ?').bind(id),
-    env.DB.prepare("UPDATE counts SET n = MAX(0, n - ?) WHERE name = 'bytes'").bind(row.bytes),
   ]);
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }

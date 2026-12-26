@@ -135,12 +135,61 @@ describe('share links', () => {
     // the next day: allowed again, and yesterday's senders are forgotten
     now += 86_400_000;
     expect((await share(GRAPH, { ip: '198.51.100.1' })).status).toBe(201);
-    const senders = await env.DB.prepare("SELECT COUNT(*) AS n FROM graphs WHERE sender != ''").first<{ n: number }>();
-    expect(senders?.n).toBe(1);
+    const senders = await env.DB.prepare("SELECT name FROM counts WHERE name LIKE 'sender:%'").all<{ name: string }>();
+    expect(senders.results.map((r) => r.name.slice(0, 18))).toEqual(['sender:2026-12-27:']);
 
     // and no more than the storage allows
     opts.limits.totalBytes = (await count('bytes')) + 10;
     expect((await share(GRAPH, { ip: '198.51.100.9' })).status).toBe(507);
+  });
+
+  test('taking links down gives back storage but not the day\'s links', async () => {
+    opts.limits = { perSender: 2 };
+    for (let i = 0; i < 2; i++) {
+      const { id, key } = (await (await share()).json()) as { id: string; key: string };
+      expect((await call(`/api/graphs/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${key}` } })).status).toBe(204);
+    }
+    expect(await count('bytes')).toBe(0);
+    expect((await share()).status).toBe(429);
+  });
+
+  test('graphs shared at the same moment take no more than the limits allow', async () => {
+    opts.limits = { perDay: 3 };
+    const all = await Promise.all(Array.from({ length: 8 }, (_, i) => share(GRAPH, { ip: `192.0.2.${i}` })));
+    expect(all.map((r) => r.status).sort()).toEqual([201, 201, 201, 503, 503, 503, 503, 503]);
+    expect(await count('day:2026-12-26')).toBe(3);
+    expect(env.GRAPHS.objects.size).toBe(6);
+  });
+
+  test('a graph that fails to store leaves nothing behind and counts for nothing', async () => {
+    const put = env.GRAPHS.put.bind(env.GRAPHS);
+    env.GRAPHS.put = async (key, value, options) => {
+      if (key.startsWith('p/')) throw new Error('R2 is down');
+      return put(key, value, options);
+    };
+    expect((await share()).status).toBe(500);
+    expect(env.GRAPHS.objects.size).toBe(0);
+    expect(await count('bytes')).toBe(0);
+    expect(await count('day:2026-12-26')).toBe(0);
+  });
+
+  test('taking a link down twice at once gives its storage back once', async () => {
+    const a = (await (await share()).json()) as { id: string; key: string };
+    await share();
+    const total = await count('bytes');
+    const mine = (await env.DB.prepare('SELECT bytes FROM graphs WHERE id = ?').bind(a.id).first<{ bytes: number }>())!.bytes;
+    const del = () => call(`/api/graphs/${a.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${a.key}` } });
+    await Promise.all([del(), del(), del()]);
+    expect(await count('bytes')).toBe(total - mine);
+    expect(total - mine).toBeGreaterThan(0);
+  });
+
+  test('a graph sent without its size is refused before it is read', async () => {
+    const form = new FormData();
+    form.set('graph', new Blob([await gzip(GRAPH)]));
+    const res = await handle(new Request(`${ORIGIN}/api/graphs`, { method: 'POST', body: form }), env, opts);
+    expect(res!.status).toBe(411);
+    expect(env.GRAPHS.objects.size).toBe(0);
   });
 
   test('only the app shares and deletes; anything else is left to the static files', async () => {

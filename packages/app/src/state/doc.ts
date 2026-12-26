@@ -33,12 +33,21 @@ export interface GraphDoc {
 
 /** A name a graph's file can have: no folders, nothing hidden (as in threo.kernel). */
 export const FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_ .()+-]{0,119}$/;
+/** The biggest file a graph on the website keeps (in the browser and its .3o.json), as in threo.kernel. */
+export const MAX_FILE = 25 * 1024 * 1024;
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+
+/** Whether this is a file a graph can keep: a good name, and base64 of at most MAX_FILE bytes.
+ * Files come from places that could send anything (a shared graph, a graph's code). */
+export function validFile(name: string, data: unknown): data is string {
+  return FILE_NAME.test(name) && typeof data === 'string' && data.length % 4 === 0 && data.length <= (Math.ceil(MAX_FILE / 3) + 1) * 4 && BASE64.test(data) && (data.length / 4) * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0) <= MAX_FILE;
+}
 
 function validFiles(f: unknown): Record<string, string> | undefined {
   if (!f || typeof f !== 'object') return undefined;
   const out: Record<string, string> = {};
   for (const [name, data] of Object.entries(f as Record<string, unknown>)) {
-    if (FILE_NAME.test(name) && typeof data === 'string') out[name] = data;
+    if (validFile(name, data)) out[name] = data;
   }
   return Object.keys(out).length ? out : undefined;
 }

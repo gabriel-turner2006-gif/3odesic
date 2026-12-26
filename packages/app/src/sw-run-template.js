@@ -103,7 +103,12 @@ async function file(req, url) {
     // the frame page: from the network when online, so a new version shows up straight away
     try {
       const res = await fetch(req);
-      if (res.ok) return res;
+      if (res.ok) {
+        // with the headers that isolate it, also on hosts that don't send them
+        const headers = new Headers(res.headers);
+        for (const [k, v] of headersFor(url)) headers.set(k, v);
+        return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+      }
     } catch {
       // offline
     }
