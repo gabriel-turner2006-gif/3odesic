@@ -2,7 +2,7 @@ import type { Graph2D } from '@3odesic/renderer';
 import { KernelClient } from '../kernel/client';
 import { LOCAL } from '../local';
 import type { KernelUpdate, SyncCell } from '../kernel/protocol';
-import { FILE_NAME } from './doc';
+import { FILE_NAME, validFile } from './doc';
 import { useStore } from './store';
 
 /**
@@ -24,6 +24,11 @@ export class Bridge {
   /** The files the kernel has, so only changes are sent, and files it wrote aren't sent back. */
   private kernelFiles = new Map<string, string>();
   private transfers: Promise<unknown> = Promise.resolve();
+  /** A graph from elsewhere (a link or a file) has run in this Python: its code may have left
+   * something behind to read the next graph, so the next graph gets a new Python. */
+  private foreignRan = false;
+  /** This Python has been given a graph's code or files, which a graph from elsewhere mustn't see. */
+  private exposed = false;
 
   constructor() {
     const st = useStore.getState();
@@ -67,6 +72,24 @@ export class Bridge {
     });
   }
 
+  /**
+   * Another graph is about to open (before it is loaded into the store). A graph from elsewhere
+   * never shares a Python with another graph: it gets a new one if this one has seen another
+   * graph's code or files, and the graph after it gets a new one too. Graphs made in this
+   * browser (and the examples) share one, so switching between them stays instant.
+   */
+  opening(foreign: boolean): void {
+    if (this.kernel.started && (this.foreignRan || (foreign && this.exposed))) {
+      this.kernelFiles.clear();
+      this.lastSync = '';
+      this.timeouts = [];
+      useStore.getState().setKernel({ status: 'booting', stage: 'Starting Python…', busy: false, active: 0, loading: undefined });
+      this.kernel.fresh();
+    }
+    this.foreignRan = foreign;
+    this.exposed = false;
+  }
+
   /** Run a file transfer once the ones before it are done, so that the pieces of two big files
    * (with the `threo` command) never interleave. */
   transfer<T>(job: () => T | Promise<T>): Promise<T> {
@@ -94,7 +117,7 @@ export class Bridge {
     }
     if (u.files) {
       // from the graph's code, which could send anything: only what a graph can keep
-      const files = Object.fromEntries(Object.entries(u.files).filter(([name, data]) => FILE_NAME.test(name) && (data === null || typeof data === 'string')));
+      const files = Object.fromEntries(Object.entries(u.files).filter(([name, data]) => (data === null && FILE_NAME.test(name)) || validFile(name, data)));
       for (const [name, data] of Object.entries(files)) {
         if (data === null) this.kernelFiles.delete(name);
         else this.kernelFiles.set(name, data);
@@ -130,6 +153,7 @@ export class Bridge {
       if (data === null) this.kernelFiles.delete(name);
       else this.kernelFiles.set(name, data);
     }
+    if (Object.values(out).some((d) => d !== null)) this.exposed = true;
     this.sendFiles(out, { ...(opening ? { defer: true } : {}), ...(LOCAL && opening ? { keep: true } : {}) });
     return true;
   }
@@ -180,6 +204,7 @@ export class Bridge {
     const timeouts = this.timeouts;
     this.timeouts = [];
     const seed = useStore.getState().doc.seed;
+    if (cells.some((c) => c.code.trim())) this.exposed = true;
     this.kernel.send({ type: 'sync', cells, origin, seed, ...(timeouts.length ? { timeouts } : {}) });
   }
 

@@ -13,20 +13,22 @@ export async function sqliteDatabase(): Promise<Database> {
   const db = new DatabaseSync(':memory:');
   const dir = join(import.meta.dirname, 'migrations');
   for (const name of readdirSync(dir).filter((n) => n.endsWith('.sql')).sort()) db.exec(readFileSync(join(dir, name), 'utf8'));
-  const statement = (sql: string, args: Value[] = []): Statement => ({
+  type Shim = Statement & { runNow(): unknown };
+  const statement = (sql: string, args: Value[] = []): Shim => ({
     bind: (...values) => statement(sql, values),
     first: async <T>() => (db.prepare(sql).get(...args) as T | undefined) ?? null,
     all: async <T>() => ({ results: db.prepare(sql).all(...args) as T[] }),
     run: async () => db.prepare(sql).run(...args),
+    runNow: () => db.prepare(sql).run(...args),
   });
   return {
     prepare: (sql) => statement(sql),
-    // as in D1, a batch is one transaction
+    // as in D1, a batch is one transaction: run without a pause, so no other request's
+    // statements land in the middle of it
     batch: async (list) => {
       db.exec('BEGIN');
       try {
-        const out = [];
-        for (const s of list) out.push(await s.run());
+        const out = list.map((s) => (s as Shim).runNow());
         db.exec('COMMIT');
         return out;
       } catch (e) {

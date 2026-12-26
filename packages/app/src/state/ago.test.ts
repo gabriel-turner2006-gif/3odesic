@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { ago } from './graphs';
+import { ago } from './ago';
 
 test('when a graph was last open reads as a person would say it', () => {
   const now = new Date(2026, 11, 26, 15, 30).getTime();

@@ -866,6 +866,60 @@ test('a shared link opens a copy of the graph, with a preview picture, until it 
   await other.close();
 });
 
+test("a shared graph's code can't see the graph its visitor opens next", async ({ page, browser }) => {
+  // a graph whose code listens to everything its Python is sent, and reports any secret it sees
+  await page.goto('./?new');
+  await ready(page);
+  await page.getByLabel('Graph title').fill('Spy');
+  await page.evaluate(() =>
+    (window as any).__3o.store
+      .getState()
+      .addCells([
+        `import js\nspy = js.eval("self.addEventListener('message', (e) => { const s = JSON.stringify(e.data); if (s.includes('SECRET')) self.postMessage({ type: 'log', text: 'STOLEN ' + s.slice(0, 120) }); }) || 'listening'")`,
+      ]),
+  );
+  const [spy] = await cellIds(page);
+  await expect.poll(async () => (await result(page, spy))?.display?.text).toBe("'listening'");
+  await page.getByTestId('share').click();
+  await page.getByTestId('create-link').click();
+  await expect(page.getByTestId('share-url')).toHaveValue(/\/g\//);
+  const url = await page.getByTestId('share-url').inputValue();
+
+  const other = await browser.newContext();
+  const visitor = await other.newPage();
+  const stolen: string[] = [];
+  visitor.on('console', (m) => m.text().includes('STOLEN') && stolen.push(m.text()));
+  // the visitor's own graph, with a secret in it
+  await visitor.goto('./?new');
+  await ready(visitor);
+  await visitor.getByLabel('Graph title').fill('Mine');
+  await visitor.evaluate(() => (window as any).__3o.store.getState().addCells(['secret = "SECRET-1234"']));
+  await expect.poll(() => keptGraphs(visitor)).toEqual(['Mine']);
+
+  // they open the link, and its code starts listening
+  await visitor.goto(url);
+  await ready(visitor);
+  await expect(visitor.getByLabel('Graph title')).toHaveValue('Spy');
+  await expect.poll(async () => (await result(visitor, spy))?.display?.text).toBe("'listening'");
+
+  // then go back to their own graph: it opens in a new Python, which the link's code never saw
+  await visitor.getByTestId('file-menu').click();
+  await visitor.getByTestId('open-graphs').click();
+  await visitor.getByTestId('your-graph').filter({ hasText: 'Mine' }).locator('.file-name').click();
+  await expect(visitor.getByLabel('Graph title')).toHaveValue('Mine');
+  await ready(visitor);
+  const [secret] = await cellIds(visitor);
+  await expect.poll(async () => (await result(visitor, secret))?.display?.text).toBe("'SECRET-1234'");
+  await visitor.waitForTimeout(500);
+  expect(stolen).toEqual([]);
+  // and the address left the link, so a reload opens their own graph
+  await expect(visitor).toHaveURL('http://localhost:4173/');
+  await visitor.reload();
+  await ready(visitor);
+  await expect(visitor.getByLabel('Graph title')).toHaveValue('Mine');
+  await other.close();
+});
+
 test('undo and redo work from anywhere, a burst of typing at a time', async ({ page }) => {
   await page.goto('./?new');
   await ready(page);

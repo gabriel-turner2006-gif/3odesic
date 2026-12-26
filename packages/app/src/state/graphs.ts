@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { delMany, get, getMany, set, setMany, update } from 'idb-keyval';
+import { bridge } from './bridge';
 import { parseDoc, type GraphDoc } from './doc';
 import { useStore } from './store';
 
@@ -9,12 +10,17 @@ import { useStore } from './store';
  * Each graph is saved under its own id, so opening another graph, an example or a shared link
  * never replaces one. A graph is kept once it is changed: opening an example or a link and only
  * looking at it adds nothing to the list. The next visit reopens the graph saved last.
+ *
+ * A graph from elsewhere (a link or a file) is "foreign": its code wasn't written here, so it
+ * never shares a Python with another graph (Bridge.opening).
  */
 export interface GraphEntry {
   id: string;
   title: string;
   /** When it was last changed or opened (ms since 1970). */
   at: number;
+  /** It came from a link or a file. */
+  foreign?: boolean;
 }
 
 const INDEX = '3o:graphs';
@@ -38,8 +44,11 @@ let opened: { key: string; files: Files } | null = null;
 let shown: GraphDoc | null = null;
 /** The files last written for the open graph. */
 let savedFiles: Files | null = null;
-/** Runs once the open graph is first kept (a shared graph leaves its link's address then). */
-let onKept: (() => void) | null = null;
+/** The open graph came from a link or a file. */
+let foreign = false;
+/** The address is the open graph's link (/g/<id>): it goes back to the app's own when the graph
+ * is kept or another opens, so a reload never brings back the link's version. */
+let atLink = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Saves, one after another. */
 let queue: Promise<void> = Promise.resolve();
@@ -98,12 +107,20 @@ async function migrate(): Promise<void> {
   await delMany([OLD, OLD_FILES]);
 }
 
+function leaveLink(): void {
+  if (atLink) history.replaceState(null, '', '/');
+  atLink = false;
+}
+
 /** Show a graph: `id` is its place in the list, or null for one that isn't kept until changed. */
-function show(doc: GraphDoc, id: string | null, kept: (() => void) | null = null): void {
+function show(doc: GraphDoc, id: string | null, from: { foreign?: boolean; link?: boolean } = {}): void {
+  leaveLink();
+  bridge.opening(!!from.foreign);
   current = id;
   opened = id ? null : { key: contentKey(doc), files: doc.files };
   savedFiles = id ? doc.files : null;
-  onKept = kept;
+  foreign = !!from.foreign;
+  atLink = !!from.link;
   shown = doc;
   useGraphs.setState({ current: id });
   useStore.getState().setDoc(doc);
@@ -128,8 +145,7 @@ async function save(): Promise<void> {
     current = graphId();
     opened = null;
     useGraphs.setState({ current });
-    onKept?.();
-    onKept = null;
+    leaveLink();
   }
   const id = current;
   const { files, ...rest } = doc;
@@ -142,7 +158,7 @@ async function save(): Promise<void> {
   if (listed.id !== id || listed.title !== doc.title || now - listed.at > 60_000) {
     await update<GraphEntry[]>(INDEX, (list) => {
       const rest = (Array.isArray(list) ? list : []).filter((e) => e.id !== id);
-      return [...rest, { id, title: doc.title, at: now }];
+      return [...rest, { id, title: doc.title, at: now, ...(foreign ? { foreign: true } : {}) }];
     });
     await set(LAST, id);
     listed = { id, title: doc.title, at: now };
@@ -188,19 +204,24 @@ export async function openLast(): Promise<boolean> {
   const id = await get<string>(LAST).catch(() => undefined);
   const doc = id ? await load(id) : null;
   if (!id || !doc) return false;
-  show(doc, id);
+  show(doc, id, { foreign: await isForeign(id) });
   void touch(id);
   return true;
 }
 
-/** Keep the graph the page started with (the opening example) as an unkept graph. */
-export function adopt(): void {
+async function isForeign(id: string): Promise<boolean> {
+  return (await readList()).some((e) => e.id === id && e.foreign);
+}
+
+/** Keep the graph on screen as an unkept graph: the opening example when the page starts, or a
+ * graph just deleted (`from` says where it came from). */
+export function adopt(from: { foreign?: boolean } = {}): void {
   const doc = useStore.getState().doc;
   current = null;
   opened = { key: contentKey(doc), files: doc.files };
   shown = doc;
   savedFiles = null;
-  onKept = null;
+  foreign = !!from.foreign;
 }
 
 /** Mark a graph as opened now: it moves to the top of the list, and is the one reopened next. */
@@ -217,18 +238,18 @@ export async function openGraph(id: string): Promise<void> {
   await flush();
   const doc = await load(id);
   if (!doc) throw new Error('it is no longer saved in this browser');
-  show(doc, id);
+  show(doc, id, { foreign: await isForeign(id) });
   await touch(id);
 }
 
 /**
  * Open a graph that isn't in the list yet: a new graph, an example, a file or a shared link
  * (after saving the open one). It is kept once it is changed, or straight away with `keep`.
- * `kept` runs when it is first kept.
+ * `foreign`: it came from a file or a link; `link`: the address is its link's.
  */
-export async function startGraph(doc: GraphDoc, opts: { keep?: boolean; kept?: () => void } = {}): Promise<void> {
+export async function startGraph(doc: GraphDoc, opts: { keep?: boolean; foreign?: boolean; link?: boolean } = {}): Promise<void> {
   await flush();
-  show(doc, null, opts.kept ?? null);
+  show(doc, null, { foreign: opts.foreign || opts.link, link: opts.link });
   if (opts.keep) {
     // kept as it is: as though it had just changed
     opened = { key: '', files: undefined };
@@ -257,7 +278,7 @@ export async function deleteGraph(id: string): Promise<void> {
     if (timer) clearTimeout(timer);
     timer = null;
     await queue;
-    adopt();
+    adopt({ foreign });
     useGraphs.setState({ current: null });
   }
   await update<GraphEntry[]>(INDEX, (list) => (Array.isArray(list) ? list : []).filter((e) => e.id !== id));
@@ -270,17 +291,4 @@ export async function deleteGraph(id: string): Promise<void> {
 /** The open graph's id in the list (null until it is kept). */
 export function currentGraph(): string | null {
   return current;
-}
-
-/** "3 min ago", "yesterday", "12 Dec": when a graph was last open. */
-export function ago(at: number, now = Date.now()): string {
-  const min = Math.round((now - at) / 60_000);
-  if (min < 1) return 'just now';
-  if (min < 60) return `${min} min ago`;
-  const then = new Date(at);
-  const today = new Date(now);
-  const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime() - new Date(then.getFullYear(), then.getMonth(), then.getDate()).getTime()) / 86_400_000);
-  if (days === 0) return `${Math.round(min / 60)} h ago`;
-  if (days === 1) return 'yesterday';
-  return then.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(then.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) });
 }

@@ -41,6 +41,11 @@ export class KernelClient {
 
   constructor(private events: KernelEvents, private seed: number) {}
 
+  /** Whether Python has been started (it may still be booting). */
+  get started(): boolean {
+    return this.channel !== null;
+  }
+
   start(): void {
     this.ready = false;
     this.channel = openChannel(this.seed, {
@@ -129,7 +134,16 @@ export class KernelClient {
 
   /** Without SharedArrayBuffer the only way to stop runaway code is a fresh worker. */
   private restart(): void {
-    const hung = this.runningCell;
+    this.renew(this.runningCell);
+  }
+
+  /** A new Python, sharing nothing with the one before: what a graph's code left behind (a
+   * JavaScript listener, a module it changed) can't reach the next graph. */
+  fresh(): void {
+    this.renew(null);
+  }
+
+  private renew(hung: string | null): void {
     this.clearTimer();
     this.channel?.close();
     this.busy = false;
