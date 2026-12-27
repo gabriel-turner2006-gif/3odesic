@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(not GAME.exists(), reason="the 3odesic app's sou
 class Player:
     def __init__(self):
         self.h = Harness()
-        self.cells = split_source(GAME.read_text())
+        self.cells = split_source(GAME.read_text(encoding="utf-8"))
 
     async def open(self):
         await self.h.sync(*self.cells, origin="explicit")
