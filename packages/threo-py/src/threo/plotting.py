@@ -15,6 +15,7 @@ from ._runtime import RT, Viewport, in_kernel
 from ._util import is_number
 from .dist import Distribution
 from .geometry import Circle, Line, Point, PointArray, Polygon, Ray, Segment, Vector, _is_pair
+from .image import Image
 from .ink import Ink
 from .nn import Module
 from .observable import Observable
@@ -223,7 +224,8 @@ def plot(*objs: Any, color: str | None = None, size: float | None = None, opacit
     functions of x and y (``lambda x, y: x**2 + 3*y**4 == 2`` draws that curve, an expression
     draws where it is 0, and ``lambda x, y: y < x**2`` shades a region), shapes (segment, line,
     ray, vector, polygon, circle), ``curve``, ``polar``, ``xfunc``,
-    ``implicit``, ``inequality``, ``label``, ``histogram``, distributions and regression fits.
+    ``implicit``, ``inequality``, ``label``, ``histogram``, ``image``, distributions and
+    regression fits.
     ``plot(X, Y)`` plots two coordinate lists as points.
 
     Functions whose arguments are named ``theta`` (or ``θ``, ``th``) are polar: ``lambda theta: 1 +
@@ -278,8 +280,10 @@ def _make(source, kind, color, size, opacity, width, line, fill, label, drag, hi
         drag = "theta"
     if drag not in (None, "auto", "xy", "x", "y", "r", "theta"):
         raise ValueError(f'drag must be "xy", "x", "y", "r", "theta" or False, not {drag!r}')
+    # a picture brings its own colours: it doesn't take one from the palette
+    hue = resolve(color or "#262626", 0) if kind == "image" else resolve(color, RT.next_color_index())
     style = {
-        "color": resolve(color, RT.next_color_index()),
+        "color": hue,
         "size": size,
         "opacity": opacity,
         "width": width,
@@ -305,6 +309,8 @@ def _classify(obj: Any) -> tuple[str, Any, str | None]:
         return "points", obj, "xy"
     if isinstance(obj, Ink):
         return "ink", obj, None
+    if isinstance(obj, Image):
+        return "image", obj, None
     if isinstance(obj, PointArray):
         return "points", obj, "xy"
     if isinstance(obj, Vector):
@@ -547,6 +553,13 @@ def _ser_bars(h: Plot) -> dict:
     return {"xs": ks, "heights": np.asarray(src.pdf(ks), dtype=float), "width": 0.8}
 
 
+def _ser_image(h: Plot) -> dict:
+    im = h.source
+    xmin, xmax, ymin, ymax = im.extent
+    return {"xmin": xmin, "xmax": xmax, "ymin": ymin, "ymax": ymax, "nx": im.width, "ny": im.height,
+            "rgba": im._rgba.reshape(-1), "smooth": im.smooth}
+
+
 _SERIALIZERS: dict[str, tuple[Callable[[Plot], dict], bool]] = {
     "points": (_ser_points, False),
     "ink": (_ser_ink, False),
@@ -560,6 +573,7 @@ _SERIALIZERS: dict[str, tuple[Callable[[Plot], dict], bool]] = {
     "implicit": (_ser_implicit, True),
     "region": (_ser_region, True),
     "bars": (_ser_bars, False),
+    "image": (_ser_image, False),
 }
 
 
@@ -647,6 +661,10 @@ def _auto_viewport() -> None:
             elif h.kind == "circle":
                 xs += [src.center.x - src.r, src.center.x + src.r]
                 ys += [src.center.y - src.r, src.center.y + src.r]
+            elif h.kind == "image":
+                xmin, xmax, ymin, ymax = src.extent
+                xs += [xmin, xmax]
+                ys += [ymin, ymax]
         except Exception:  # noqa: BLE001
             continue
     xs = [v for v in xs if math.isfinite(v)]

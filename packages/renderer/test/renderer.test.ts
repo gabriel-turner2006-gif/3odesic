@@ -142,6 +142,22 @@ describe('scene store', () => {
     expect(toF64(f)).toBe(f);
     expect(Array.from(toF64([1, null]))).toEqual([1, NaN]);
   });
+  it('keeps a picture as bytes, drawn under the rest of its cell', () => {
+    const s = new SceneStore();
+    const bytes = new Uint8Array([10, 20, 30, 255]);
+    const image = { xmin: 0, xmax: 1, ymin: 0, ymax: 1, nx: 1, ny: 1, rgba: bytes };
+    s.apply([
+      { op: 'upsert', obj: { id: 'p', kind: 'points', z: 1, style: { color: '#000' }, data: { xs: [0], ys: [0] } } },
+      { op: 'upsert', obj: { id: 'i', kind: 'image', z: 1, style: { color: '#000' }, data: image } },
+      { op: 'upsert', obj: { id: 'j', kind: 'image', z: 1, style: { color: '#000' }, data: { ...image, rgba: [1, 2, 3, 300] } } },
+    ]);
+    expect(s.sorted().map((o) => o.id)).toEqual(['i', 'j', 'p']);
+    const kernel = s.objects.get('i')!.data as unknown as { rgba: Uint8ClampedArray };
+    expect(kernel.rgba).toBeInstanceOf(Uint8ClampedArray);
+    expect(kernel.rgba.buffer).toBe(bytes.buffer); // the kernel's bytes, not a copy
+    const json = s.objects.get('j')!.data as unknown as { rgba: Uint8ClampedArray };
+    expect(Array.from(json.rgba)).toEqual([1, 2, 3, 255]);
+  });
 });
 
 describe('polar', () => {

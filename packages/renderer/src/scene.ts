@@ -1,5 +1,5 @@
 import type { SceneObject, SceneOp, SceneSnapshot, Settings } from '@3odesic/protocol';
-import { toF64 } from './arrays';
+import { toBytes, toF64 } from './arrays';
 
 /** Objects with every numeric array normalised to Float64Array. */
 export type Obj = SceneObject;
@@ -10,6 +10,7 @@ export function normalize(obj: SceneObject): Obj {
   for (const key of ['xs', 'ys', 'values', 'heights']) {
     if (key in d) nd[key] = toF64(d[key] as Float64Array);
   }
+  if (obj.kind === 'image') nd.rgba = toBytes(d.rgba as ArrayLike<number>);
   return { ...obj, style: { ...obj.style }, data: nd } as unknown as Obj;
 }
 
@@ -62,9 +63,11 @@ export class SceneStore {
   }
 }
 
-/** Draw order within the same z: shaded areas, then curves, then points, then labels (as in Desmos). */
+/** Draw order within the same z: pictures, shaded areas, then curves, then points, then labels (as in Desmos). */
 function layer(o: Obj): number {
   switch (o.kind) {
+    case 'image':
+      return -1;
     case 'region':
     case 'polygon':
     case 'bars':

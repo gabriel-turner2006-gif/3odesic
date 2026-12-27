@@ -56,6 +56,7 @@ SAMPLES = {
     "nn.Training": lambda: nn.fit(nn.MLP([1, 1]), [0.0, 1.0], [0.0, 1.0], epochs=1),
     "nn.Tensor": lambda: nn.tensor([1.0]),
     "Ink": lambda: threo.ink([[(0, 0), (1, 1)]]),
+    "Image": lambda: threo.image([[0.0, 1.0]]),
     "Model": lambda: threo.model("letters"),
 }
 
