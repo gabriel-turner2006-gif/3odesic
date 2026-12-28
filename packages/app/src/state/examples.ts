@@ -1,5 +1,6 @@
 import { cell, newSeed, type GraphDoc } from './doc';
 import { HELLO } from './hello';
+import outliersSource from './outliers.py?raw';
 
 function doc(title: string, viewport: GraphDoc['viewport'], cells: GraphDoc['cells'], settings: Partial<GraphDoc['settings']> = {}, ink?: GraphDoc['ink']): GraphDoc {
   return { format: '3odesic', version: 1, title, seed: newSeed(), viewport, settings: { grid: true, axes: true, polar: false, ...settings }, cells, ...(ink ? { ink } : {}) };
@@ -90,6 +91,33 @@ function snake(): GraphDoc {
   ], { grid: false, axes: false });
 }
 
+/**
+ * A graph from a Python script split into cells at `# %%` lines (as `threo script.py` opens it):
+ * the comment it starts with becomes the note, without its imports or how to open it.
+ */
+export function fromScript(source: string): GraphDoc['cells'] {
+  const [head, ...parts] = source.split(/^# %%.*$/m);
+  const paragraphs: string[] = [];
+  let lines: string[] = [];
+  for (const line of head.split('\n')) {
+    if (line.startsWith('#') && !line.startsWith('# Open with:')) {
+      const text = line.replace(/^#\s?/, '');
+      if (text) lines.push(text);
+      else if (lines.length) {
+        paragraphs.push(lines.join(' '));
+        lines = [];
+      }
+    }
+  }
+  if (lines.length) paragraphs.push(lines.join(' '));
+  const code = parts.map((p) => p.replace(/^\s*\n/, '').replace(/\s+$/, '')).filter(Boolean);
+  return [cell(paragraphs.join('\n'), 'note'), ...code.map((c) => cell(c))];
+}
+
+function outliers(): GraphDoc {
+  return doc('Outliers', [-0.4, 16.4, -1.2, 10.7], fromScript(outliersSource), { grid: false, axes: false });
+}
+
 function kmeans(): GraphDoc {
   return doc('k-means', [-0.15, 1.15, -0.15, 1.15], [
     cell('k-means: press play on the kmeans cell to run it. It stops by itself once the centers settle. Step runs one iteration, reset starts over. Drag the gray points or the black centers and run it again.', 'note'),
@@ -155,6 +183,7 @@ export const EXAMPLES: { name: string; make: () => GraphDoc }[] = [
   { name: 'Geometry', make: geometry },
   { name: 'Animation', make: animation },
   { name: 'Snake', make: snake },
+  { name: 'Outliers', make: outliers },
   { name: 'k-means', make: kmeans },
   { name: 'Polar', make: polar },
   { name: 'Neural network', make: neuralNetwork },

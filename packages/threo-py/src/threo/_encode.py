@@ -47,6 +47,8 @@ def encode_with_buffers(msg: Any) -> tuple[str, list[bytes]]:
 
 
 def to_jsonable(msg: Any) -> Any:
+    if isinstance(msg, np.ndarray) and msg.dtype == np.uint8:
+        return msg.tolist()  # bytes (a picture's pixels) stay whole numbers
     if isinstance(msg, np.ndarray):
         return [_clean_scalar(x) for x in msg.astype(float).tolist()]
     if isinstance(msg, dict):

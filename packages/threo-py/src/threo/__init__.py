@@ -19,6 +19,7 @@ from .controls import Button, Slider, State, button, slider, state
 from .dist import Distribution, binomialdist, normaldist, poissondist, tdist, uniformdist
 from .dynamics import frame, keydown, loop, on_click, on_drag, on_key, sleep
 from .functions import Fn, fn
+from .image import Image, image
 from .geometry import (
     Circle,
     Line,
@@ -128,7 +129,7 @@ from .stats import (
 )
 from .style import COLORS, hsv, rgb
 
-__version__ = "0.3.3"
+__version__ = "0.3.4"
 
 
 def min(*values):  # noqa: A001 - Desmos name
@@ -174,8 +175,8 @@ __all__ = [
     "midpoint", "nearest", "angle", "translate", "rotate", "dilate", "reflect",
     "Point", "PointArray", "Segment", "Line", "Ray", "Vector", "Polygon", "Circle",
     # plotting
-    "plot", "curve", "polar", "xfunc", "implicit", "inequality", "label", "histogram",
-    "viewport", "grid", "clear", "show", "scene", "Plot",
+    "plot", "curve", "polar", "xfunc", "implicit", "inequality", "label", "histogram", "image",
+    "viewport", "grid", "clear", "show", "scene", "Plot", "Image",
     # colours
     "rgb", "hsv", "COLORS",
     # reactivity and widgets

@@ -31,6 +31,7 @@ Every object has the same envelope:
 | `implicit` | grid field | draws the zero contour (marching squares) |
 | `region` | grid field | shades where the value > 0.5 |
 | `bars` | `xs`, `heights`, `width` | histograms, discrete distributions |
+| `image` | `xmin xmax ymin ymax nx ny`, `rgba`, `smooth?` | a picture: `ny` rows of `nx` pixels, 4 bytes each (RGBA), row 0 at the top, filling the rectangle; sharp pixels unless `smooth` |
 
 A *grid field* is `{xmin, xmax, ymin, ymax, nx, ny, values}` with `values` row-major, `ny` rows of
 `nx` samples, row 0 at `ymin`.
@@ -58,4 +59,5 @@ object's `id` and the stroke's `xs`, `ys`), which the binding adds to that ink.
 
 In a snapshot (standalone HTML, JSON), arrays are plain arrays with `null` for NaN. Over the
 kernel's live channel, arrays are sent as raw little-endian float64 buffers: the JSON carries
-`{"$buf": i, "dtype": "f64"}` placeholders that index a list of transferred buffers.
+`{"$buf": i, "dtype": "f64"}` placeholders that index a list of transferred buffers. Bytes (an
+image's `rgba`) are sent as they are, with `"dtype": "u8"`.

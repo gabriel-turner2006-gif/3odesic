@@ -74,6 +74,15 @@ export type ImplicitObj = Base<'implicit', GridField>;
 /** Shaded where the sampled field is > 0.5. */
 export type RegionObj = Base<'region', GridField>;
 export type BarsObj = Base<'bars', { xs: NumArray; heights: NumArray; width: number }>;
+/**
+ * A picture: `ny` rows of `nx` pixels, four bytes each (red, green, blue, alpha), row 0 at the
+ * top, filling the rectangle xmin…xmax × ymin…ymax. Pixels stay sharp squares when drawn large,
+ * unless `smooth` blends them. `rgba` is a Uint8Array from the kernel, or plain numbers in JSON.
+ */
+export type ImageObj = Base<
+  'image',
+  { xmin: number; xmax: number; ymin: number; ymax: number; nx: number; ny: number; rgba: Uint8Array | ArrayLike<number>; smooth?: boolean }
+>;
 
 export type SceneObject =
   | PointsObj
@@ -87,7 +96,8 @@ export type SceneObject =
   | LabelObj
   | ImplicitObj
   | RegionObj
-  | BarsObj;
+  | BarsObj
+  | ImageObj;
 
 export type SceneKind = SceneObject['kind'];
 

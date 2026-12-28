@@ -44,8 +44,8 @@ CATEGORIES: list[tuple[str, str, list[str]]] = [
       "Point", "PointArray", "Segment", "Line", "Ray", "Vector", "Polygon", "Circle"]),
     ("Plotting", "Drawing on the graph. `plot` takes almost anything; the rest make special kinds "
      "of curve or control the view.",
-     ["plot", "curve", "polar", "xfunc", "implicit", "inequality", "label", "histogram", "viewport",
-      "grid", "clear", "show", "scene", "Plot"]),
+     ["plot", "curve", "polar", "xfunc", "implicit", "inequality", "label", "histogram", "image",
+      "viewport", "grid", "clear", "show", "scene", "Plot", "Image"]),
     ("Colours", "Pass a colour to `plot(..., color=...)` as a name (\"red\"), a hex code or one of these.",
      ["rgb", "hsv", "COLORS"]),
     ("Sliders, buttons and state", "Controls shown under a cell, and values that update everything "
@@ -116,7 +116,7 @@ SIGNATURES: dict[str, str] = {
     "round": "(x, digits=0)",
     **{n: "" for n in ("Plot", "Fit", "Fn", "Slider", "State", "Button", "Distribution", "Point",
                        "PointArray", "Segment", "Line", "Ray", "Vector", "Polygon", "Circle",
-                       "nn.Module", "nn.Tensor", "Ink", "Model")},
+                       "nn.Module", "nn.Tensor", "Ink", "Model", "Image")},
 }
 
 # Properties and methods of the types, as you would write them, with what each one does
@@ -242,6 +242,15 @@ MEMBERS: dict[str, list[tuple[str, str]]] = {
         (".load(path)", "Read weights written by `save` into a network built the same way."),
         (".state_dict()", "Every weight by name, as plain arrays."),
         (".load_state_dict(weights)", "Set every weight from a dict like the one `state_dict` gives."),
+    ],
+    "Image": [
+        (".pixels", "The picture, height × width × 4 bytes (red, green, blue, alpha). Assign a new "
+                    "array to show a new picture."),
+        (".extent", "(xmin, xmax, ymin, ymax): the rectangle it fills. Assign to move or stretch it."),
+        (".width", "Pixels across."),
+        (".height", "Pixels down."),
+        (".smooth", "True blends the pixels when they are drawn large; False keeps them sharp squares."),
+        (".set(pixels)", "Show a new picture, the same as assigning `.pixels`."),
     ],
     "Ink": [
         ("ink[i]", "Stroke i, as points."),
@@ -464,6 +473,10 @@ EXAMPLES: dict[str, list[str]] = {
     "implicit": ["threo.plot(threo.implicit(lambda x, y: x**2 + 3 * y**4 - 2))"],
     "inequality": ["threo.plot(threo.inequality(lambda x, y: y > x**2))"],
     "label": ["threo.plot(threo.label(\"the origin\", (0, 0)))"],
+    "image": ["x = threo.seq(-2, 2, 0.02)\nZ = threo.sin(3 * x[None, :]) * threo.cos(3 * x[:, None])\n"
+              "img = threo.image(np.stack([Z, Z**2, -Z], axis=-1), extent=(-2, 2, -2, 2))\nthreo.plot(img)"],
+    "Image": ["img = threo.image(threo.unirandom(24 * 32).reshape(24, 32))\nthreo.plot(img)",
+              "threo.button(\"new noise\", lambda: img.set(threo.unirandom(24 * 32).reshape(24, 32)))"],
     "histogram": ["threo.plot(threo.histogram(threo.normrandom(300, 0, 1), width=0.25))"],
     "viewport": ["threo.viewport(-5, 5, -3, 3)"],
     "grid": ["threo.grid(polar=True)  # circles about the origin and rays every π/12"],

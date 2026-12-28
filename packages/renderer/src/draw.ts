@@ -266,6 +266,9 @@ export function drawObject(ctx: CanvasRenderingContext2D, vp: Viewport, o: Obj, 
     case 'bars':
       drawBars(ctx, vp, o.data.xs as Float64Array, o.data.heights as Float64Array, o.data.width, style.fill ?? 0.35);
       break;
+    case 'image':
+      drawImage(ctx, vp, o);
+      break;
   }
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
@@ -511,6 +514,41 @@ function drawRegion(ctx: CanvasRenderingContext2D, vp: Viewport, o: Obj, color: 
   ctx.drawImage(cached.canvas as CanvasImageSource, left, top, right - left, bottom - top);
   ctx.lineWidth = 2;
   drawSegments(ctx, vp, cached.boundary);
+}
+
+type Canvas = HTMLCanvasElement | OffscreenCanvas;
+
+/** Each picture's pixels, put on a canvas of its own size once, and drawn from there. */
+const imageCache = new WeakMap<object, Canvas>();
+/** The canvas each image object last used, so one that changes every frame (a game) reuses it. */
+const imageCanvases = new Map<string, Canvas>();
+
+function drawImage(ctx: CanvasRenderingContext2D, vp: Viewport, o: Obj): void {
+  if (o.kind !== 'image') return;
+  const d = o.data;
+  const nx = Math.floor(d.nx);
+  const ny = Math.floor(d.ny);
+  const rgba = d.rgba as Uint8ClampedArray;
+  if (!(nx > 0 && ny > 0) || rgba.length < nx * ny * 4) return;
+  let canvas = imageCache.get(d);
+  if (!canvas) {
+    canvas = imageCanvases.get(o.id);
+    if (!canvas || canvas.width !== nx || canvas.height !== ny) canvas = makeCanvas(nx, ny);
+    const c2 = canvas.getContext('2d') as CanvasRenderingContext2D | null;
+    if (!c2) return;
+    const pixels = rgba.length === nx * ny * 4 ? rgba : rgba.subarray(0, nx * ny * 4);
+    c2.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, nx, ny), 0, 0);
+    imageCache.set(d, canvas);
+    if (imageCanvases.size > 256) imageCanvases.clear();
+    imageCanvases.set(o.id, canvas);
+  }
+  const left = vp.sx(d.xmin);
+  const top = vp.sy(d.ymax);
+  const right = vp.sx(d.xmax);
+  const bottom = vp.sy(d.ymin);
+  ctx.imageSmoothingEnabled = !!d.smooth;
+  ctx.drawImage(canvas as CanvasImageSource, left, top, right - left, bottom - top);
+  ctx.imageSmoothingEnabled = true;
 }
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas {

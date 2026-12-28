@@ -1050,6 +1050,58 @@ test('the Snake example is played with the keyboard, or with buttons', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('Outliers is a first-person shooter drawn as a picture, played with the keyboard or buttons', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./?fresh');
+  await ready(page);
+  await openExample(page, 'Outliers');
+  await expect(page.getByLabel('Graph title')).toHaveValue('Outliers');
+  type Obj = { id: string; kind: string; style: { hidden?: boolean }; data: Record<string, unknown> };
+  const objects = (): Promise<Obj[]> =>
+    page.evaluate(() => [...(window as any).__3o.graph().scene.objects.values()].map((o: any) => ({ id: o.id, kind: o.kind, style: o.style, data: o.kind === 'image' ? { nx: o.data.nx, ny: o.data.ny } : o.data })));
+  const labels = async () => (await objects()).filter((o) => o.kind === 'label').map((o) => o.data.text as string);
+  const message = async () => (await labels()).find((t) => !t.startsWith('health')) ?? '';
+  const status = async () => (await labels()).find((t) => t.startsWith('health')) ?? '';
+  await expect.poll(message).toBe('OUTLIERS. Click the picture, then press space to start.');
+  // the view is a 200 × 120 picture, and the map another
+  const images = (await objects()).filter((o) => o.kind === 'image').map((o) => [o.data.nx, o.data.ny]);
+  expect(images).toContainEqual([200, 120]);
+  expect(images.length).toBe(2);
+  // pictures arrive many times a second, even while nothing else changes
+  const fps = await page.evaluate(async () => {
+    const g = (window as any).__3o.graph();
+    const seen = new Set<unknown>();
+    const t0 = performance.now();
+    while (performance.now() - t0 < 3000) {
+      for (const o of g.scene.objects.values()) if (o.kind === 'image' && o.data.nx === 200) seen.add(o.data);
+      await new Promise(requestAnimationFrame);
+    }
+    return seen.size / 3;
+  });
+  info.annotations.push({ type: 'frames a second', description: fps.toFixed(1) });
+  console.log(`Outliers: ${fps.toFixed(1)} pictures a second`);
+  expect(fps).toBeGreaterThan(10);
+  // space starts; holding ↑ walks you along the map
+  await page.getByTestId('graph').click({ position: { x: 400, y: 300 } });
+  await page.keyboard.press('Space');
+  await expect.poll(message).toBe('Level 1: Scatter plot');
+  const you = async () => (await objects()).find((o) => o.kind === 'points' && (o.data.xs as Float64Array).length === 1)!.data.xs as Float64Array;
+  const x0 = (await you())[0];
+  await page.keyboard.down('ArrowUp');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('ArrowUp');
+  await expect.poll(async () => (await you())[0]).toBeGreaterThan(x0 + 0.05);
+  await expect.poll(status).toMatch(/^health 100 {4}ink 30 {4}outliers 3 of 3 {4}level 1: Scatter plot$/);
+  // M hides the map
+  await page.keyboard.press('m');
+  await expect.poll(async () => (await objects()).filter((o) => o.style.hidden).length).toBe(4);
+  // on a phone, buttons play: a shot uses ink
+  await page.getByRole('button', { name: 'shoot', exact: true }).click();
+  await expect.poll(status).toMatch(/ink 29 /);
+  expect(errors).toEqual([]);
+});
+
 test('the symbols example learns what you teach it, and keeps it with the graph', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
