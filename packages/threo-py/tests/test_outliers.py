@@ -197,3 +197,34 @@ def test_squares_shoot_and_dying_restarts_the_level():
         p.h.k.close()
 
     run(go())
+
+
+def test_bold_ink_hits_twice_as_hard_for_free_then_wears_off():
+    async def go():
+        p = Player()
+        await p.open()
+        game = p.game
+        await p.press("space")
+        await p.tick()
+        game.items.append(("*", game.x + 0.3, game.y))
+        await p.tick()
+        assert game.bold > 9 and "Bold ink" in p.g["message"].value
+        assert "bold ink 10s" in p.g["status"].value
+        sq = next(s for s in game.shapes if s.kind == "s")
+        game.shapes[:] = [sq]
+        game.x, game.y, game.a = sq.x - 2, sq.y, 0.0
+        ink = game.ink
+        await p.tick()
+        game.cool = 0  # starting the game holds fire for a moment
+        p.g["fire"]()
+        assert sq.hp == 2 and game.ink == ink  # 4 hit points, less 2
+        await p.tick(301)  # ten seconds later
+        assert game.bold == 0 and "bold" not in p.g["status"].value
+        game.cool = 0
+        game.a = np.arctan2(sq.y - game.y, sq.x - game.x)
+        await p.tick()
+        p.g["fire"]()
+        assert sq.hp == 1 and game.ink == ink - 1
+        p.h.k.close()
+
+    run(go())
