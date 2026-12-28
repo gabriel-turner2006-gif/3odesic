@@ -4,8 +4,9 @@
 # don't fit. Clear every one out of a level, then walk into its gold exit.
 # Click the picture, then press space to start. ↑ ↓ (or W S) walk, ← → turn,
 # A D step sideways, space shoots (each shot uses ink) and M shows the map.
-# Green crosses mend you and blue drops are more ink. On a phone, play with
-# the buttons under the last cell.
+# Green crosses mend you and blue drops are more ink. A gold star is bold
+# ink: for 10 seconds your shots hit twice as hard and cost nothing. On a
+# phone, play with the buttons under the last cell.
 #
 # Every frame is a numpy array: one ray for each column of pixels finds the
 # nearest wall. Edit a level's map and the game starts again on it.
@@ -17,7 +18,8 @@ import threo
 # %%
 # The levels, one character a square. Walls: # blue-ruled paper, % green,
 # & orange. E is the exit, which opens once every outlier is gone. P is you,
-# facing right. Outliers: t triangle, s square, h hexagon. + mends, i is ink.
+# facing right. Outliers: t triangle, s square, h hexagon. + mends, i is ink
+# and * is bold ink.
 LEVELS = {
     "Scatter plot": """
 ##################
@@ -43,7 +45,7 @@ LEVELS = {
 ####..&&&......&&&.....#
 #.....&..........&..i..#
 #..+..&...s......&.....#
-#.....&..........&..t..#
+#.....&.....*....&..t..#
 #.....&&&..t...&&&.....#
 #..i...................#
 ####%%%%..####..%%%%####
@@ -53,19 +55,19 @@ LEVELS = {
 """,
     "The long tail": """
 ##############################
-#P..#.........#..............#
+#P..#.......+.#..............#
 #...#..t...t..#..s.......s...#
-#...#.........#..............#
+#.i.#.........#......*.......#
 #...###%%.%%###....&&&&&.....#
 #.........i........&...&..t..#
 #...+..............&.h.&.....#
-######..########...&...&.....#
+######..########...&.+.&.....#
 #....#..#......#...&&.&&.....#
-#..t.#..#..s...#.............#
+#..t.#..#..s.i.#.............#
 #....#..#......#######..######
-#.......#..+...#.............#
+#.......#..+...#....i........#
 #.......####.###..h......i...#
-#..s.........................#
+#..s..........*............+.#
 #.......t..........t.....s...E
 ##############################
 """,
@@ -183,6 +185,8 @@ SPRITES = {
     "i": sprite(disc(16, 20, 9) | triangle(16, 3, 8.2, 17, 23.8, 17), (50, 110, 230)),
     "poof": sprite(disc(16, 16, 14) & ~disc(16, 16, 10), (245, 245, 250), edge=False),
 }
+points = np.cos(5 * (np.arctan2(yy - 17, xx - 16) + np.pi / 2))  # 1 at each of 5 points
+SPRITES["*"] = sprite(np.hypot(xx - 16, yy - 17) < 6 + 8.5 * ((points + 1) / 2) ** 2, (250, 200, 50))
 SPRITES["s"][stroke(10, 22, 22, 22)] = (*INK, 255)                # a flat mouth
 SPRITES["h"][stroke(7, 7.5, 13.5, 10) | stroke(25, 7.5, 18.5, 10)] = (*INK, 255)  # frowning
 SPRITES["dot"][disc(14, 14, 3.5)] = (255, 205, 220, 255)
@@ -210,6 +214,8 @@ PEN_FIRE = PEN.copy()
 splash = ((px - NIB[0]) ** 2 + (py - NIB[1]) ** 2 < 30) | (
     (abs(px - NIB[0]) < 1.2) & (abs(py - NIB[1]) < 10)) | ((abs(py - NIB[1]) < 1.2) & (abs(px - NIB[0]) < 10))
 PEN_FIRE[splash & (py < NIB[1] + 3)] = (110, 170, 255, 255)
+PEN_BOLD = PEN_FIRE.copy()
+PEN_BOLD[splash & (py < NIB[1] + 3)] = (250, 200, 50, 255)
 
 # %%
 # The game: everything that changes as you play is kept on `game`.
@@ -259,13 +265,13 @@ def load(n):
                 game.x, game.y = x, y
             elif ch in KINDS:
                 game.shapes.append(Shape(ch, x, y))
-            elif ch in "+i":
+            elif ch in "+i*":
                 game.items.append((ch, x, y))
     game.grid = grid
     game.total = len(game.shapes)
     game.start = (game.hp, game.ink)
     game.far = None  # how far every square is from you (see `way`)
-    game.cool = game.muzzle = game.flash = game.walked = 0.0
+    game.cool = game.muzzle = game.flash = game.walked = game.bold = 0.0
     game.note, game.note_time = f"Level {n + 1}: {name}", 3.0
 
 
@@ -461,7 +467,7 @@ def render():
     billboards(frame, x, y, a)
     # your pen, bobbing as you walk and kicking back when it shoots
     bob = 2.5 * np.sin(7 * game.walked)
-    pen = PEN_FIRE if game.muzzle > 0 else PEN
+    pen = (PEN_BOLD if game.bold > 0 else PEN_FIRE) if game.muzzle > 0 else PEN
     paste(frame, pen, W // 2 - 14 + int(bob), H - PH + 6 + int(abs(bob)) + (3 if game.muzzle > 0 else 0))
     # the crosshair
     for d in (-4, -3, 3, 4):
@@ -470,7 +476,10 @@ def render():
     frame[H - 7:H - 2, 3:55] = INK
     frame[H - 6:H - 3, 4:4 + int(max(0, game.hp) / 2)] = mix((220, 50, 40), (70, 200, 90), max(0, game.hp) / 100)
     frame[H - 7:H - 2, W - 55:W - 3] = INK
-    frame[H - 6:H - 3, W - 54:W - 54 + int(min(game.ink, 50))] = (70, 130, 245)
+    if game.bold > 0:  # bold ink: the bar shows the seconds left, in gold
+        frame[H - 6:H - 3, W - 54:W - 54 + int(5 * game.bold)] = (250, 200, 50)
+    else:
+        frame[H - 6:H - 3, W - 54:W - 54 + int(min(game.ink, 50))] = (70, 130, 245)
     if game.flash > 0:  # hurt
         frame[:] = mix(frame, (210, 30, 30), min(0.5, game.flash * 2))
     if game.mode == "dead":
@@ -529,8 +538,8 @@ def hurt(n):
     game.flash = 0.3
 
 
-def hit(sh):
-    sh.hp -= 1
+def hit(sh, damage=1):
+    sh.hp -= damage
     sh.hurt, sh.awake = 0.15, True
     if sh.hp <= 0:
         game.shapes.remove(sh)
@@ -543,15 +552,18 @@ def hit(sh):
 
 def fire():
     """Shoot ink straight ahead: it hits the nearest outlier in line (or very nearly: keys
-    turn you in steps), if a wall isn't nearer."""
+    turn you in steps), if a wall isn't nearer. Bold ink hits twice as hard, faster, for free."""
     if game.mode != "play" or game.cool > 0:
         return
-    if game.ink <= 0:
+    if game.bold > 0:
+        game.cool, game.muzzle = 0.18, 0.1
+    elif game.ink <= 0:
         note("Out of ink! Blue drops are more.")
         game.cool = 0.5
         return
-    game.ink -= 1
-    game.cool, game.muzzle = 0.28, 0.1
+    else:
+        game.ink -= 1
+        game.cool, game.muzzle = 0.28, 0.1
     c, s = np.cos(game.a), np.sin(game.a)
     wall = game.zbuf[W // 2] if game.zbuf is not None else 1e9
     target = None
@@ -564,7 +576,7 @@ def fire():
         if dx * dx + dy * dy < 64:
             sh.awake = True  # they hear it
     if target:
-        hit(target[1])
+        hit(target[1], 2 if game.bold > 0 else 1)
 
 
 def think(sh, dt):
@@ -624,6 +636,9 @@ def pick_up():
         elif near and ch == "i" and game.ink < 99:
             game.ink = min(99, game.ink + 20)
             note("+20 ink")
+        elif near and ch == "*":
+            game.bold = 10.0
+            note("Bold ink! Shots hit twice as hard and cost nothing, for 10 seconds.", 3)
         else:
             left.append((ch, x, y))
     game.items = left
@@ -665,6 +680,7 @@ def step(dt):
     game.clock += dt
     game.note_time -= dt
     game.flash, game.muzzle, game.cool = max(0, game.flash - dt), max(0, game.muzzle - dt), game.cool - dt
+    game.bold = max(0, game.bold - dt)
     for p in game.poofs:
         p[2] -= dt
     game.poofs = [p for p in game.poofs if p[2] > 0]
@@ -699,6 +715,8 @@ message = threo.state("")
 def show_text():
     s = f"health {max(0, round(game.hp))}    ink {game.ink}    outliers {len(game.shapes)} of {game.total}" \
         f"    level {game.level + 1}: {game.name}"
+    if game.bold > 0:
+        s += f"    bold ink {int(np.ceil(game.bold))}s"
     if game.mode == "title":
         m = "OUTLIERS. Click the picture, then press space to start."
     elif game.mode == "dead":
