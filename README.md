@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-Desmos, but for code. Every cell is ordinary Python and draws as you type. It runs in the browser, works offline, and comes with `threo`, a library modelled on Desmos's functions. [uv](https://3odesic.com)
+Desmos, but for code. Every cell is ordinary Python and draws as you type. It runs in the browser, works offline, and comes with `threo`, a library modelled on Desmos's functions. [Visit 3odesic](https://3odesic.com)
 
 ```python
 X = threo.unirandom(100, 0, 1)
