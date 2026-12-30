@@ -387,7 +387,10 @@ EXAMPLES: dict[str, list[str]] = {
     # Calculus
     "derivative": ["def f(x):\n    return x**3 - 3*x\n\n"
                    "threo.plot(f)\nthreo.plot(threo.derivative(f), line=\"dashed\")"],
-    "integral": ["threo.integral(lambda x: x**2, 0, 3)"],
+    "integral": ["threo.integral(lambda x: x**2, 0, 3)",
+                 "def F(x, u):\n    return threo.exp(-x * u**2)\n\n"
+                 "def G(x):  # the integral of F(x, u) over u\n"
+                 "    return threo.integral(lambda u: F(x, u), 0, 1)\n\nthreo.plot(G)"],
     "summation": ["threo.summation(lambda k: 1 / k**2, 1, 1000)"],
     "product": ["threo.product(lambda k: k, 1, 5)"],
     # Function math

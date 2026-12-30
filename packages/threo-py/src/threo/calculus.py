@@ -5,6 +5,7 @@ from __future__ import annotations
 import heapq
 import math
 import warnings
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import Any
 
@@ -122,8 +123,11 @@ def _gk15(f: Callable, a: float, b: float) -> tuple[float, float]:
     return k, abs(k - g)
 
 
-def integral(f: Callable, a: float, b: float, *, tol: float = 1e-10) -> float:
+def integral(f: Callable, a: float, b: float, *, tol: float = 1e-10):
     """∫ f(x) dx from a to b (adaptive Gauss–Kronrod; infinite limits are allowed).
+
+    ``f`` takes one variable. To integrate F(x, u) over u, hold x still with a lambda:
+    ``integral(lambda u: F(x, u), a, b)``. If x is a list of values (an array), so is the answer.
 
     An integral that doesn't converge, like 1/x from 0 to 1, is undefined (nan), as in Desmos.
     """
@@ -132,15 +136,79 @@ def integral(f: Callable, a: float, b: float, *, tol: float = 1e-10) -> float:
         return math.nan
     if a == b:
         return 0.0
+    shape = _shape_at(f, a, b)
+    if math.prod(shape) == 1:  # a number (or an array of one, as scipy's densities give)
+        return _integral(f, a, b, tol)
+    part = _parts(f, shape)
+    out = np.empty(shape)
+    for i in np.ndindex(shape):
+        out[i] = _integral(part(i), a, b, tol)
+    return out
+
+
+def _shape_at(f: Callable, a: float, b: float) -> tuple[int, ...]:
+    """The shape of f at one number between a and b: () unless f uses an array from outside, like
+    x in ``lambda u: F(x, u)``. That has to be known before f is given many points at once, or an
+    x of as many values would be paired off with them, one point each."""
+    if math.isinf(a) or math.isinf(b):
+        x = 0.4142 if math.isinf(a) and math.isinf(b) else a + math.copysign(0.4142, b) if math.isinf(b) \
+            else b + math.copysign(0.4142, a)
+    else:
+        x = a + 0.4142 * (b - a)
+    try:
+        with np.errstate(all="ignore"):
+            return np.shape(f(x))
+    except Exception:
+        return ()  # undefined here, or not a function of one number: integrating it will tell
+
+
+def _parts(f: Callable, shape: tuple[int, ...]) -> Callable:
+    """For an f whose values are arrays: part(i) is the function that gives their i-th number.
+
+    f works out all of them each time, so its last answers are kept: the parts mostly ask for
+    the same points."""
+    seen: OrderedDict[bytes, np.ndarray] = OrderedDict()
+    keep = max(1, int(32e6 / (8 * 15 * math.prod(shape))))  # at most about 32 MB
+
+    def at(u: float) -> np.ndarray:
+        try:
+            y = np.asarray(f(u), dtype=float)
+        except (ArithmeticError, ValueError):
+            y = np.asarray(math.nan)
+        return np.broadcast_to(y, shape)
+
+    def values(us: np.ndarray) -> np.ndarray:
+        key = us.tobytes()
+        if key in seen:
+            seen.move_to_end(key)
+            return seen[key]
+        want = us.shape + shape
+        try:  # the points on axes of their own, so that each meets every value of the array
+            out = np.asarray(f(us.reshape(us.shape + (1,) * len(shape))), dtype=float)
+        except Exception:
+            out = None
+        if out is None or out.shape != want:
+            out = np.array([at(float(u)) for u in us.ravel()]).reshape(want)
+        seen[key] = out
+        if len(seen) > keep:
+            seen.popitem(last=False)
+        return out
+
+    return lambda i: lambda u: values(np.asarray(u, dtype=float))[(..., *i)]
+
+
+def _integral(f: Callable, a: float, b: float, tol: float) -> float:
+    """The integral of an f whose values are numbers."""
+    sign = 1.0
     if a > b:
-        return -integral(f, b, a, tol=tol)
+        a, b, sign = b, a, -1.0
     if math.isinf(a) or math.isinf(b):
         # substitute x = t / (1 - t²) on (-1, 1)
         g = lambda t: f(t / (1 - t * t)) * (1 + t * t) / (1 - t * t) ** 2
         ta = -1.0 if math.isinf(a) else _inv_sub(a)
         tb = 1.0 if math.isinf(b) else _inv_sub(b)
-        return _adaptive(g, ta, tb, tol)
-    return _adaptive(f, a, b, tol)
+        return sign * _adaptive(g, ta, tb, tol)
+    return sign * _adaptive(f, a, b, tol)
 
 
 def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -> float:
@@ -295,7 +363,7 @@ def _adaptive(f: Callable, a: float, b: float, tol: float, budget: int = 2000) -
         if not bad and total_err <= 1e-4 * max(1.0, abs(total)):
             # close enough, though not to full precision: show only the digits it is sure of
             return round(total, -math.floor(math.log10(100 * total_err))) if total_err > 0 else total
-    warnings.warn("the integral doesn't converge, so it is undefined (nan)", RuntimeWarning, stacklevel=3)
+    warnings.warn("the integral doesn't converge, so it is undefined (nan)", RuntimeWarning, stacklevel=4)
     return math.nan
 
 
