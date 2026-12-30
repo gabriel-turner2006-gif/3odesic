@@ -252,6 +252,43 @@ def test_integrals_that_only_just_converge(f, value, rel):
     assert threo.integral(f, 0, 1) == pytest.approx(value, rel=rel)
 
 
+@pytest.mark.parametrize("f, a, b, value", [
+    # x outside the inner integral too: its 15 sample points used to be paired off with u's
+    (lambda x: x * threo.integral(lambda u: np.exp(x * u), 0, 1), 0, 1, math.e - 2),
+    (lambda x: x + threo.integral(lambda u: x * u**2, 0, 1), 0, 1, 2 / 3),
+    (lambda x: threo.integral(lambda u: x * u**2, 0, 3), 0, 1, 4.5),
+    (lambda x: x * threo.integral(lambda u: u, 0, x), 0, 1, 1 / 8),  # a limit that depends on x
+    (lambda x: x * threo.integral(lambda u: np.exp(-u * u - x * x), -math.inf, math.inf), 0, math.inf,
+     math.sqrt(math.pi) / 2),
+    (lambda x: x * threo.integral(lambda y: y * threo.integral(lambda z: np.exp(x * y * z), 0, 1), 0, 1), 0, 1,
+     sum(1 / (math.factorial(n) * (n + 1) * (n + 2) ** 2) for n in range(20))),
+])
+def test_integrals_inside_integrals(f, a, b, value):
+    assert threo.integral(f, a, b) == pytest.approx(value, rel=1e-9)
+
+
+@pytest.mark.parametrize("n", [2, 14, 15, 16])  # 15 is how many points are sampled at once
+def test_integrating_one_of_two_variables(n):
+    def G(x):
+        return threo.integral(lambda u: np.exp(x * u), 0, 1)
+
+    x = np.linspace(0.1, 2, n)
+    assert G(2.0) == pytest.approx((math.e**2 - 1) / 2) and isinstance(G(2.0), float)
+    assert G(x) == pytest.approx((np.exp(x) - 1) / x)
+    grid = np.array([x, x + 1])
+    assert G(grid) == pytest.approx((np.exp(grid) - 1) / grid)
+    # a spike that is somewhere else for every x, limits the wrong way round, and plain Python
+    spike = threo.integral(lambda u: 1 / np.sqrt(np.abs(u - x / 3)), 1, 0)
+    assert spike == pytest.approx(-2 * (np.sqrt(x / 3) + np.sqrt(1 - x / 3)), rel=1e-6)
+    assert threo.integral(lambda u: x * math.exp(u), 0, 1) == pytest.approx(x * (math.e - 1))
+
+
+def test_integrating_a_function_that_gives_arrays_of_one():
+    # like scipy's gaussian_kde: still a number
+    v = threo.integral(lambda u: np.atleast_1d(u) ** 2, 0, 3)
+    assert isinstance(v, float) and v == pytest.approx(9)
+
+
 def test_a_hard_integral_shows_the_digits_it_is_sure_of():
     # sin(1/x) wiggles infinitely often near 0: within its budget it gets three digits right
     v = threo.integral(lambda x: np.sin(1 / x), 0, 1)
